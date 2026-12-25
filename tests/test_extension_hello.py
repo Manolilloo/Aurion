@@ -48,5 +48,27 @@ class ExtensionHelloTests(unittest.TestCase):
         self.assertRegex(self.bridge.bundled_extension_version(), r"^\d+\.\d+\.\d+$")
 
 
+class OpenYoutubeTests(unittest.TestCase):
+    def setUp(self):
+        self.bridge = object.__new__(AurionBridge)
+        self.bridge._window = FakeWindow()
+
+    def test_video_and_list_reach_the_section_and_the_window_comes_forward(self):
+        with patch("core.bridge.bring_to_front") as front:
+            self.assertTrue(self.bridge.on_open_youtube({"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}))
+            self.assertTrue(self.bridge.on_open_youtube({"url": "https://www.youtube.com/playlist?list=PL1234567890"}))
+        self.assertEqual(front.call_count, 2)
+        self.assertIn('window.onYouTubeLink({"open": "video", "id": "dQw4w9WgXcQ"})', self.bridge._window.scripts[0])
+        self.assertIn('{"open": "playlist", "id": "PL1234567890"}', self.bridge._window.scripts[1])
+
+    def test_anything_else_is_refused_without_moving_the_window(self):
+        with patch("core.bridge.bring_to_front") as front:
+            for url in (None, 3, "", "dQw4w9WgXcQ", "https://www.youtube.com/@canal", "https://malo.example/watch?v=dQw4w9WgXcQ"):
+                self.assertFalse(self.bridge.on_open_youtube({"url": url}), url)
+            self.bridge._window = None
+            self.assertFalse(self.bridge.on_open_youtube({"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}))
+        front.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()

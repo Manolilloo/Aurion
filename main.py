@@ -23,10 +23,12 @@ os.environ['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = (
     '--disable-features=SkiaGraphite,ElasticOverscroll'
 )
 
+import bottle
 import ctypes
 import webview
 from core.bridge import AurionBridge
 from core.paths import get_app_data_dir
+from core.web_cache import always_check_files, drop_old_pages
 from core.window_frame import restore_size
 
 def get_base_dir():
@@ -120,9 +122,12 @@ def main():
 
     # Con carpeta propia, el volumen, los colores y lo que prepara la tarjeta gráfica sirven para la
     # próxima vez. En privado se rehacía todo en cada arranque y la ventana se trababa al abrir
+    storage = os.path.join(get_app_data_dir(), 'webview')
+    always_check_files(bottle)
+    drop_old_pages(storage)
     webview.start(
         on_loaded, (window, bridge, helper_pid), gui='edgechromium', debug=False, http_port=8085,
-        private_mode=False, storage_path=os.path.join(get_app_data_dir(), 'webview')
+        private_mode=False, storage_path=storage
     )
 
     # Liberar el puerto local también cuando la ventana se cierra desde Windows.
