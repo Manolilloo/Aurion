@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { classifyStreamUrl } = require("../extension/stream_classifier.js");
+const { classifyStreamUrl, shouldIgnoreMediaUrl } = require("../extension/stream_classifier.js");
 
 test("recognizes DASH manifests even with query strings", () => {
   const result = classifyStreamUrl("https://cdn.example/dash.mpd?token=abc");
@@ -62,4 +62,49 @@ test("rejects malformed URLs", () => {
   const result = classifyStreamUrl("not a url");
   assert.equal(result.isManifest, false);
   assert.equal(result.isVideoCandidate, false);
+});
+
+test("ignores segments, assets, ads and embed pages", () => {
+  for (const url of [
+    "https://cdn.example/hls/seg-1.ts?x=1",
+    "https://cdn.example/dash/chunk.m4s",
+    "https://cdn.example/subs/es.vtt",
+    "https://cdn.example/poster.jpg",
+    "https://ad.doubleclick.net/video.mp4",
+    "https://cdn.example/ads/spot.mp4",
+    "https://player.example/e/abc123",
+    "https://player.example/embed/abc123",
+    "http://127.0.0.1:6800/api/enqueue",
+    "blob:https://player.example/1",
+    "no es una url"
+  ]) assert.equal(shouldIgnoreMediaUrl(url), true, url);
+});
+
+test("path rules never match the domain or the query string", () => {
+  for (const url of [
+    "https://cdn.tsvideo.example/hls/master.m3u8",
+    "https://v.keycdn.example/ep1.mp4",
+    "https://cdn.example/ep1.mp4?ref=https://p.example/embed/1",
+    "https://cdn.example/e/abc/master.m3u8",
+    "https://cdn.example/pingu/ep1.mp4"
+  ]) assert.equal(shouldIgnoreMediaUrl(url), false, url);
+  assert.equal(shouldIgnoreMediaUrl("https://player.example/e/9f8a", "video/mp4"), false);
+});
+
+test("separate audio tracks are not videos, but an audio MIME can be an HLS list", () => {
+  assert.equal(classifyStreamUrl("https://cdn.example/hls/index-a1.m3u8?t=1").isAudioOnly, true);
+  for (const name of ["index-v1-a1.m3u8", "index-v1.m3u8", "index.m3u8", "master.m3u8"]) {
+    assert.equal(classifyStreamUrl("https://cdn.example/hls/" + name).isAudioOnly, false, name);
+  }
+  const list = classifyStreamUrl("https://cdn.example/play/1", "audio/x-mpegurl");
+  assert.deepEqual([list.protocol, list.isAudioOnly], ["hls", false]);
+});
+
+test("ignores loose MP4 pieces but not real file names", () => {
+  for (const name of ["init.mp4", "init-v1.mp4", "seg-1-v1.mp4", "chunk-stream0-00001.mp4", "fragment_12.mp4"]) {
+    assert.equal(shouldIgnoreMediaUrl("https://cdn.example/hls/" + name), true, name);
+  }
+  for (const name of ["video.mp4", "segunda-temporada-1.mp4", "initial-d-01.mp4", "chunky-ep.mp4"]) {
+    assert.equal(shouldIgnoreMediaUrl("https://cdn.example/v/" + name), false, name);
+  }
 });

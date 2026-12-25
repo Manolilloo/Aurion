@@ -2,6 +2,7 @@ import json
 import os
 import tempfile
 import threading
+import time
 import unittest
 from unittest.mock import patch
 from http.client import HTTPConnection
@@ -17,10 +18,18 @@ EXTENSION_ORIGIN = "chrome-extension://abcdefghijklmnopabcdefghijklmnop"
 class FakeBridge:
     def __init__(self):
         self.received = []
+        self.greetings = []
 
     def on_extension_link(self, data):
         self.received.append(data)
         return True
+
+    def on_extension_hello(self, data):
+        self.greetings.append(data)
+        return data.get("browser") == "brave"
+
+    def bundled_extension_version(self):
+        return "9.9.9"
 
 
 class HttpApiTests(unittest.TestCase):
@@ -67,6 +76,20 @@ class HttpApiTests(unittest.TestCase):
         self.assertEqual(json.loads(body)["status"], "ok")
         self.assertEqual(self.server.bridge_instance.received, [data])
 
+    def test_extension_hello_gets_the_bundled_version(self):
+        data = {"browser": "brave", "version": "3.4.0", "is_new": True}
+        status, body = self.request("POST", "/api/hello", data)
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"status": "ok", "extension_version": "9.9.9"})
+        self.assertEqual(self.server.bridge_instance.greetings, [data])
+        self.assertEqual(self.request("POST", "/api/hello", {"browser": "otro"})[0], 400)
+
+    def test_hello_is_reserved_to_the_extension(self):
+        for origin in ("https://www3.animeflv.net", "https://malo.example"):
+            status, _ = self.request("POST", "/api/hello", {"browser": "brave"}, origin=origin)
+            self.assertEqual(status, 403)
+        self.assertEqual(self.server.bridge_instance.greetings, [])
+
     def test_untrusted_origin_is_rejected(self):
         status, _ = self.request(
             "POST",
@@ -104,6 +127,43 @@ class HttpApiTests(unittest.TestCase):
 
         self.assertEqual(status, 413)
         self.assertEqual(self.server.bridge_instance.received, [])
+
+    def test_rejections_with_unread_body_always_reach_the_client(self):
+        body = b'{"a":"' + b"x" * (AurionHTTPHandler.MAX_BODY_BYTES * 4) + b'"}'
+        cases = (
+            (413, {}),
+            (403, {"origin": "https://attacker.example"}),
+            (415, {"content_type": "text/plain"}),
+        )
+        for expected, options in cases:
+            with self.subTest(expected=expected):
+                statuses = [
+                    self.request("POST", "/api/enqueue", body, **options)[0]
+                    for _ in range(40)
+                ]
+                self.assertEqual(statuses, [expected] * 40)
+        self.assertEqual(self.server.bridge_instance.received, [])
+
+    def test_stalled_rejected_body_does_not_hold_the_connection(self):
+        connection = HTTPConnection(self.host, self.port, timeout=5)
+        connection.putrequest("POST", "/api/anything")
+        connection.putheader("Origin", EXTENSION_ORIGIN)
+        connection.putheader("Content-Type", "application/json")
+        connection.putheader("Content-Length", "1000")
+        connection.endheaders(b"{")
+        workers = [t for t in threading.enumerate() if "process_request_thread" in t.name]
+        self.assertTrue(workers)
+
+        started = time.monotonic()
+        response = connection.getresponse()
+        self.assertEqual(response.status, 404)
+        self.assertLess(time.monotonic() - started, 1)
+
+        for worker in workers:
+            worker.join(timeout=AurionHTTPHandler.MAX_DISCARD_SECONDS + 1.5)
+            self.assertFalse(worker.is_alive())
+        response.close()
+        connection.close()
 
     def test_unknown_endpoint_is_rejected(self):
         status, _ = self.request("POST", "/api/anything", {"x": 1})

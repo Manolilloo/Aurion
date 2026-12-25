@@ -70,3 +70,10 @@ test("missing DASH duration does not invent a file size", () => {
   assert.equal(result.res, "1080p");
   assert.equal(result.bytes, 0);
 });
+
+test("HLS size uses the average bitrate when the server announces it", () => {
+  const master = (attributes) => `#EXTM3U\n#EXT-X-STREAM-INF:${attributes},RESOLUTION=1920x1080\nv.m3u8`;
+  const peakOnly = parseHlsManifest(master("BANDWIDTH=3000000")).bytes;
+  assert.equal(parseHlsManifest(master("BANDWIDTH=3000000,AVERAGE-BANDWIDTH=1000000")).bytes, peakOnly / 3);
+  assert.equal(parseHlsManifest(master("AVERAGE-BANDWIDTH=1000000,BANDWIDTH=3000000")).bytes, peakOnly / 3);
+});

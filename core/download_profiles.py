@@ -16,6 +16,8 @@ class DownloadProfile:
     use_aria2: bool
     aria_connections: int
     reason: str
+    short_ranges: bool = False
+    live_aria2: bool = False
 
 
 _TOKEN_SENSITIVE_HOSTS = (
@@ -29,6 +31,13 @@ _TOKEN_SENSITIVE_HOSTS = (
     "dood",
     "d000d",
 )
+
+# Frenan cada conexión tras los primeros megas: rinden mucho más con trozos cortos.
+# YourUpload no está: medido el 2026-12-24, por trozos iba más lento que con aria2.
+_SHORT_RANGE_HOSTS = ("streamtape", "tapecontent", "mixdrop", "mixdrp", "mxcontent")
+
+# Aurion lanza aria2 por su cuenta para poder mostrar el progreso y cancelar.
+_LIVE_ARIA2_HOSTS = ("mp4upload", "yourupload", "vidcache")
 
 
 def _safe_int(value, default):
@@ -170,4 +179,6 @@ def build_download_profile(
         use_aria2=use_aria2,
         aria_connections=aria_connections if use_aria2 else 0,
         reason=reason if use_aria2 else "aria2 no está disponible; se usa yt-dlp.",
+        short_ranges=any(marker in host for marker in _SHORT_RANGE_HOSTS),
+        live_aria2=use_aria2 and any(marker in host for marker in _LIVE_ARIA2_HOSTS),
     )

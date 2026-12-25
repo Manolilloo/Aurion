@@ -33,14 +33,55 @@ class UnsafeUpdateArchive(ValueError):
     """Raised when an update archive contains unsafe or excessive entries."""
 
 
+_RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL"} | {
+    f"{prefix}{number}" for prefix in ("COM", "LPT") for number in range(1, 10)
+}
+
+
+def safe_target_path(destination_real: str, raw_name: str) -> tuple[str, str]:
+    """Return (absolute target, unique key) for an archive name, or raise if it is unsafe."""
+    normalized = raw_name.replace("\\", "/")
+    if (
+        not normalized
+        or normalized.startswith("/")
+        or "\x00" in normalized
+        or any(part == ".." for part in normalized.split("/"))
+    ):
+        raise UnsafeUpdateArchive("El archivo contiene una ruta no permitida")
+
+    parts = [part for part in normalized.split("/") if part not in {"", "."}]
+    if not parts:
+        raise UnsafeUpdateArchive("El archivo contiene una ruta vacía")
+    for part in parts:
+        if (
+            any(char in part for char in '<>:"|?*')
+            or part.endswith((".", " "))
+            or part.split(".", 1)[0].upper() in _RESERVED_NAMES
+        ):
+            raise UnsafeUpdateArchive("El archivo contiene un nombre no válido en Windows")
+
+    relative_path = os.path.join(*parts)
+    target_path = os.path.realpath(os.path.join(destination_real, relative_path))
+    try:
+        if os.path.commonpath([destination_real, target_path]) != destination_real:
+            raise UnsafeUpdateArchive("El archivo intenta salir del directorio de instalación")
+    except ValueError as exc:
+        raise UnsafeUpdateArchive("Ruta de archivo inválida") from exc
+    return target_path, os.path.normcase(os.path.normpath(relative_path)).casefold()
+
+
 def safe_extract_zip(
     archive_path: str,
     destination: str,
     *,
+    only: set[str] | None = None,
     max_files: int = 10000,
     max_uncompressed_bytes: int = 1024 * 1024 * 1024,
 ) -> int:
-    """Extract a ZIP without traversal, symlinks, special files or unbounded expansion."""
+    """Extract a ZIP without traversal, symlinks, special files or unbounded expansion.
+
+    With `only`, every entry is still checked but just those names are written.
+    """
     destination = os.path.abspath(destination)
     os.makedirs(destination, exist_ok=True)
     destination_real = os.path.realpath(destination)
@@ -57,43 +98,7 @@ def safe_extract_zip(
         checked = []
         seen_paths = set()
         for info in entries:
-            raw_name = info.filename
-            normalized = raw_name.replace("\\", "/")
-            if (
-                not normalized
-                or normalized.startswith("/")
-                or "\x00" in normalized
-                or any(part == ".." for part in normalized.split("/"))
-            ):
-                raise UnsafeUpdateArchive("El archivo contiene una ruta no permitida")
-
-            parts = [part for part in normalized.split("/") if part not in {"", "."}]
-            if not parts:
-                raise UnsafeUpdateArchive("El archivo contiene una ruta vacía")
-
-            reserved_names = {"CON", "PRN", "AUX", "NUL"} | {
-                f"{prefix}{number}"
-                for prefix in ("COM", "LPT")
-                for number in range(1, 10)
-            }
-            for part in parts:
-                if (
-                    ":" in part
-                    or any(char in part for char in '<>:"|?*')
-                    or part.endswith((".", " "))
-                    or part.split(".", 1)[0].upper() in reserved_names
-                ):
-                    raise UnsafeUpdateArchive("El archivo contiene un nombre no válido en Windows")
-
-            relative_path = os.path.join(*parts)
-            target_path = os.path.realpath(os.path.join(destination_real, relative_path))
-            try:
-                if os.path.commonpath([destination_real, target_path]) != destination_real:
-                    raise UnsafeUpdateArchive("El archivo intenta salir del directorio de instalación")
-            except ValueError as exc:
-                raise UnsafeUpdateArchive("Ruta de archivo inválida") from exc
-
-            normalized_key = os.path.normcase(os.path.normpath(relative_path)).casefold()
+            target_path, normalized_key = safe_target_path(destination_real, info.filename)
             if normalized_key in seen_paths:
                 raise UnsafeUpdateArchive("El archivo contiene rutas duplicadas")
             seen_paths.add(normalized_key)
@@ -105,7 +110,8 @@ def safe_extract_zip(
             if file_type not in {0, stat.S_IFREG, stat.S_IFDIR}:
                 raise UnsafeUpdateArchive("El archivo contiene un tipo de elemento no permitido")
 
-            checked.append((info, target_path))
+            if only is None or info.filename in only:
+                checked.append((info, target_path))
 
         extracted_bytes = 0
         extracted_files = 0

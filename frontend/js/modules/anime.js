@@ -13,6 +13,7 @@ window.AnimeModule = (function () {
     bindSteppers();
     bindToggles();
     bindSearch();
+    window.AnimeView?.init?.();
   }
 
   // 1. GESTIÓN DE STEPPERS (Temporada y Episodio inicial)
@@ -192,46 +193,12 @@ window.AnimeModule = (function () {
               meta.textContent = String(item.meta || '');
               info.append(title, meta);
               div.append(thumb, info);
-              div.addEventListener('click', async () => {
+              div.addEventListener('click', () => {
                 searchInput.value = item.title;
                 suggestionsBox.classList.remove('active');
                 suggestionsBox.innerHTML = '';
                 activeSuggIndex = -1;
-
-                // COMPROBACIÓN INTELIGENTE DE PIPELINE (TÍTULO NUEVO VS MANUAL)
-                const state = window.modeStates ? window.modeStates[window.currentMode] : null;
-                if (state && state.title && state.title !== 'Esperando consulta...' && state.title !== item.title) {
-                  // Limpiar tareas previas de la cola si el anime seleccionado es diferente
-                  state.queue.forEach(t => {
-                    if (t.status !== 'Completado') {
-                      window.pyCall?.('cancel_download_task', t.id);
-                    }
-                  });
-                  state.queue = [];
-                  if (typeof window.renderFullQueue === 'function') {
-                    window.renderFullQueue(window.currentMode);
-                  }
-                }
-
-                if (typeof window.expandCenterWorkspace === 'function') window.expandCenterWorkspace();
-                if (typeof window.updatePoster === 'function') window.updatePoster(item.image, item.title, item.meta);
-                if (typeof window.setUnifiedTitle === 'function') window.setUnifiedTitle(item.title);
-
-                if (item.image && window.pywebview && window.pywebview.api && window.pywebview.api.get_dominant_colors) {
-                  const palette = await window.pyCall('get_dominant_colors', item.image);
-                  if (palette && palette.accent1) {
-                    if (typeof window.applyDynamicPalette === 'function') window.applyDynamicPalette(palette.accent1, palette.accent2);
-                    return;
-                  }
-                }
-
-                if (item.color) {
-                  if (typeof window.applyDynamicPalette === 'function') window.applyDynamicPalette(item.color, '#8a2be2');
-                } else if (window.currentMode === 'movie') {
-                  if (typeof window.applyDynamicPalette === 'function') window.applyDynamicPalette('#ff3366', '#ffaa00');
-                } else {
-                  if (typeof window.applyDynamicPalette === 'function') window.applyDynamicPalette('#00ffaa', '#8a2be2');
-                }
+                selectMedia(item);
               });
               suggestionsBox.appendChild(div);
             });
@@ -274,7 +241,54 @@ window.AnimeModule = (function () {
     }
   }
 
+  // 4. ELECCIÓN DE TÍTULO (compartida por el buscador de Cine y la vista de Anime)
+  let selectionId = 0;
+
+  async function selectMedia(item) {
+    const requestId = ++selectionId;
+    const mode = window.currentMode;
+
+    // COMPROBACIÓN INTELIGENTE DE PIPELINE (TÍTULO NUEVO VS MANUAL)
+    const state = window.modeStates ? window.modeStates[mode] : null;
+    if (state && state.title && state.title !== 'Esperando consulta...' && state.title !== item.title) {
+      // Limpiar tareas previas de la cola si el anime seleccionado es diferente
+      state.queue.forEach(t => {
+        if (t.status !== 'Completado') {
+          window.pyCall?.('cancel_download_task', t.id);
+        }
+      });
+      state.queue = [];
+      if (typeof window.renderFullQueue === 'function') {
+        window.renderFullQueue(mode);
+      }
+    }
+
+    if (typeof window.expandCenterWorkspace === 'function') window.expandCenterWorkspace();
+    if (typeof window.updatePoster === 'function') window.updatePoster(item.image, item.title, item.meta);
+    if (typeof window.setUnifiedTitle === 'function') window.setUnifiedTitle(item.title);
+
+    if (item.image && window.pywebview && window.pywebview.api && window.pywebview.api.get_dominant_colors) {
+      const palette = await window.pyCall('get_dominant_colors', item.image);
+      // Otra elección o un cambio de sección durante la espera invalidan esta paleta
+      if (requestId !== selectionId || mode !== window.currentMode) return;
+      if (palette && palette.accent1) {
+        if (typeof window.applyDynamicPalette === 'function') window.applyDynamicPalette(palette.accent1, palette.accent2);
+        return;
+      }
+    }
+
+    if (typeof window.applyDynamicPalette !== 'function') return;
+    if (item.color) {
+      window.applyDynamicPalette(item.color, '#8a2be2');
+    } else if (mode === 'movie') {
+      window.applyDynamicPalette('#ff3366', '#ffaa00');
+    } else {
+      window.applyDynamicPalette('#00ffaa', '#8a2be2');
+    }
+  }
+
   return {
     init,
+    selectMedia
   };
 })();

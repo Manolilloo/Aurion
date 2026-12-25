@@ -10,7 +10,9 @@ function parseHlsManifest(text) {
   }
 
   let bestBandwidth = 0;
-  for (const match of source.matchAll(/BANDWIDTH=(\d+)/gi)) {
+  for (const line of source.match(/^.*\bBANDWIDTH=\d+.*$/gim) || []) {
+    // El pico puede triplicar la media: para calcular el tamaño vale la media si se anuncia.
+    const match = line.match(/AVERAGE-BANDWIDTH=(\d+)/i) || line.match(/BANDWIDTH=(\d+)/i);
     bestBandwidth = Math.max(bestBandwidth, Number.parseInt(match[1], 10) || 0);
   }
 
@@ -34,6 +36,38 @@ function parseHlsManifest(text) {
     res: bestHeight > 0 ? `${bestHeight}p` : "Auto",
     bytes
   };
+}
+
+/*
+ * Addresses of the playlists a master manifest points to (qualities, audio, thumbnails).
+ * They are parts of the same video, so they must not be offered next to the master.
+ */
+function parseHlsVariants(text, baseUrl) {
+  const source = String(text || "");
+  if (!/#EXT-X-STREAM-INF/i.test(source)) return [];
+
+  const uris = [];
+  let expectsUri = false;
+  for (const rawLine of source.split(/\r?\n/)) {
+    const line = rawLine.trim();
+    if (/^#EXT-X-STREAM-INF/i.test(line)) {
+      expectsUri = true;
+    } else if (/^#EXT-X-(?:MEDIA|I-FRAME-STREAM-INF)/i.test(line)) {
+      const uri = line.match(/\bURI="([^"]+)"/i);
+      if (uri) uris.push(uri[1]);
+    } else if (line && !line.startsWith("#") && expectsUri) {
+      uris.push(line);
+      expectsUri = false;
+    }
+  }
+
+  const variants = new Set();
+  for (const uri of uris.slice(0, 100)) {
+    try {
+      variants.add(new URL(uri, baseUrl).href);
+    } catch (_) {}
+  }
+  return [...variants];
 }
 
 function parseIsoDurationSeconds(value) {
@@ -86,10 +120,12 @@ function parseMediaManifest(url, text) {
 
 if (typeof globalThis !== "undefined") {
   globalThis.parseMediaManifest = parseMediaManifest;
+  globalThis.parseHlsVariants = parseHlsVariants;
 }
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
     parseHlsManifest,
+    parseHlsVariants,
     parseDashManifest,
     parseIsoDurationSeconds,
     parseMediaManifest

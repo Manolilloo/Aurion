@@ -1,21 +1,28 @@
 ﻿import os
 import sys
 import json
+from datetime import date
 import re
 import time
 import threading
 import ssl
 import shutil
+import socket
+import urllib.error
 import urllib.request
 import urllib.parse
 import tempfile
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from PIL import Image
 import io
 import webview
 from .downloader import AurionDownloader
 from .database import AurionDatabase
+from .library import VIDEO_EXTENSIONS, scan_library
+from .openings import fetch_audio_chunk, fetch_openings
+from .palette import cover_palette
 from .paths import get_app_data_dir, get_app_data_file
 from .validation import (
     is_allowed_local_api_origin,
@@ -24,14 +31,15 @@ from .validation import (
     is_trusted_extension_origin,
     sanitize_path_component,
     is_trusted_youtube_url,
-    is_trusted_update_redirect_url,
-    is_trusted_update_url,
 )
-from .updates import release_zip_asset_url, safe_extract_zip
+from .updater import Updater, parse_version
 from .secure_storage import write_protected_file
+from .anime_catalog import AnimeCatalog
+from .anime_discover import AnimeDiscover
+from .youtube_catalog import YouTubeError, list_id_from, video_id_from
+from .window_frame import Companion, WindowMover, apply_zoom, drag_path_out, follow_mouse_resize, save_memory
 
-APP_VERSION = "1.2.0"
-GITHUB_REPO = "Manolilloo/Aurion"
+APP_VERSION = "2.0.0"
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _LEGACY_CONFIG_FILE = os.path.join(_PROJECT_ROOT, "config.json")
 CONFIG_FILE = get_app_data_file("config.json", legacy_path=_LEGACY_CONFIG_FILE)
@@ -42,10 +50,44 @@ class AurionHTTPHandler(BaseHTTPRequestHandler):
 
     MAX_BODY_BYTES = 512 * 1024
     ALLOWED_HOSTS = {"127.0.0.1:6800", "localhost:6800"}
+    MAX_DISCARD_BYTES = 8 * 1024 * 1024
+    MAX_DISCARD_SECONDS = 2
 
     def setup(self):
         super().setup()
         self.connection.settimeout(5)
+        self._body_consumed = False
+
+    def finish(self):
+        super().finish()
+        self._discard_unread_body()
+
+    def _discard_unread_body(self):
+        """Vacía el cuerpo de una petición rechazada, ya respondida.
+
+        Si se cierra un socket con datos sin leer, Windows corta la conexión en seco y
+        el cliente puede perder la respuesta. Tamaño y tiempo van acotados.
+        """
+        headers = getattr(self, "headers", None)
+        if self._body_consumed or headers is None:
+            return
+        if headers.get("Content-Length", "0").strip() == "0" and "Transfer-Encoding" not in headers:
+            return
+        deadline = time.monotonic() + self.MAX_DISCARD_SECONDS
+        remaining = self.MAX_DISCARD_BYTES
+        try:
+            self.connection.shutdown(socket.SHUT_WR)
+            while remaining > 0:
+                time_left = deadline - time.monotonic()
+                if time_left <= 0:
+                    break
+                self.connection.settimeout(time_left)
+                chunk = self.connection.recv(65536)
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+        except OSError:
+            pass
 
     def log_message(self, format, *args):
         pass
@@ -59,10 +101,10 @@ class AurionHTTPHandler(BaseHTTPRequestHandler):
         if allow_origin:
             self.send_header("Access-Control-Allow-Origin", allow_origin)
             self.send_header("Vary", "Origin")
-        self.end_headers()
         try:
+            self.end_headers()
             self.wfile.write(body)
-        except (BrokenPipeError, ConnectionResetError):
+        except ConnectionError:
             pass
 
     def _trusted_request_origin(self):
@@ -108,6 +150,7 @@ class AurionHTTPHandler(BaseHTTPRequestHandler):
         if len(body) != content_length:
             self._send_json(400, {"status": "error", "message": "Cuerpo incompleto"}, origin)
             return None
+        self._body_consumed = True
         try:
             payload = json.loads(body.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
@@ -119,13 +162,13 @@ class AurionHTTPHandler(BaseHTTPRequestHandler):
         origin = self._trusted_request_origin()
         if not origin:
             return
-        if self.path not in {"/api/enqueue", "/api/sync_cookies", "/api/clear_cookies"}:
+        if self.path not in {"/api/enqueue", "/api/hello", "/api/sync_cookies", "/api/clear_cookies"}:
             self._send_json(404, {"status": "error"}, origin)
             return
 
         # La sincronización de cookies solo debe proceder de la extensión.
         # Las páginas de los portales multimedia únicamente necesitan /api/enqueue.
-        if self.path in {"/api/sync_cookies", "/api/clear_cookies"} and not is_trusted_extension_origin(origin):
+        if self.path in {"/api/hello", "/api/sync_cookies", "/api/clear_cookies"} and not is_trusted_extension_origin(origin):
             self._send_json(403, {"status": "error", "message": "Operación reservada a la extensión"}, origin)
             return
 
@@ -142,6 +185,14 @@ class AurionHTTPHandler(BaseHTTPRequestHandler):
                 self._send_json(400, {"status": "error", "message": "Transmisión inválida o aplicación no preparada"}, origin)
                 return
             self._send_json(200, {"status": "ok"}, origin)
+            return
+
+        if self.path == "/api/hello":
+            bridge = getattr(self.server, "bridge_instance", None)
+            if not bridge or not bridge.on_extension_hello(data):
+                self._send_json(400, {"status": "error", "message": "Saludo inválido"}, origin)
+                return
+            self._send_json(200, {"status": "ok", "extension_version": bridge.bundled_extension_version()}, origin)
             return
 
         if self.path == "/api/clear_cookies":
@@ -186,16 +237,64 @@ class AurionBridge:
     def __init__(self):
         self._config_lock = threading.RLock()
         self.config = self.load_config()
+        if not os.path.exists(CONFIG_FILE):
+            self.save_config({})  # deja apuntada la versión con la que se empezó
         self._window = None
         self._httpd = None
         self._httpd_thread = None
         self._is_maximized = False
+        self._is_minimized = False
+        self._catalog = AnimeCatalog()
+        self._discover = AnimeDiscover(get_app_data_file("anime_discover.json"))
+        self._mover = WindowMover()
+        self._companion = Companion()
+        self._extension_links = {}  # navegadores cuya extensión ha saludado en esta sesión
         self.db = AurionDatabase()
         self.downloader = AurionDownloader(self)
+        self._starts_maximized = False
+        self.updater = Updater(
+            APP_VERSION,
+            os.path.join(get_app_data_dir(), "update_state.json"),
+            notify=self._notify_update,
+            is_busy=self.get_engine_running_state,
+            is_enabled=lambda: self.config.get("settings", {}).get("check_updates", True) is not False,
+        )
         self.start_internal_server()
 
     def set_window(self, window):
         self._window = window
+        # Windows también maximiza y restaura por su cuenta (Win+flechas, barra de tareas)
+        window.events.maximized += lambda: self._on_window_state(True)
+        window.events.restored += lambda: self._on_window_state(False)
+        window.events.minimized += lambda: self._on_minimized(True)
+        window.events.restored += lambda: self._on_minimized(False)
+        window.events.maximized += lambda: self._on_minimized(False)
+
+    def _on_minimized(self, is_minimized):
+        if self._is_minimized != is_minimized:
+            self._is_minimized = is_minimized
+            save_memory(self._window, is_minimized)
+
+    def trim_memory(self):
+        """Limpieza breve mientras nadie usa la ventana; la llama la interfaz."""
+        if not self._window or self._is_minimized:
+            return False
+        done = save_memory(self._window, True)
+        time.sleep(1.2)
+        if not self._is_minimized:
+            save_memory(self._window, False)
+        return done
+
+    def _on_window_state(self, is_maximized):
+        if self._is_maximized == is_maximized:
+            return
+        self._is_maximized = is_maximized
+        if sys.platform == 'win32':
+            self._set_window_movable(not is_maximized)
+        apply_zoom(self._window, is_maximized)
+        self._window.evaluate_js(
+            f"window.onWindowStateChanged && window.onWindowStateChanged({json.dumps(is_maximized)});"
+        )
 
     def start_internal_server(self):
         """Inicia la API local, enlazada exclusivamente a loopback."""
@@ -352,7 +451,7 @@ class AurionBridge:
                 "aria_connections": "16",
                 "finish_action": "open_folder",
                 "sections_order": ["anime", "movie", "youtube"],
-                "sections_visibility": {"anime": True, "movie": True, "youtube": True}
+                "sections_visibility": {"anime": True, "movie": False, "youtube": True}
             }
         }
 
@@ -367,11 +466,31 @@ class AurionBridge:
                             default_config[k].update(v)
                         else:
                             default_config[k] = v
+                    self._park_cinema(default_config, data.get("app_version"))
+                    # Quien viene de una versión sin novedades tiene por ver todo lo posterior a ella
+                    default_config.setdefault("news_seen", data.get("app_version") or APP_VERSION)
                     default_config["app_version"] = APP_VERSION
                     return default_config
             except Exception:
                 pass
+        default_config["news_seen"] = APP_VERSION  # recién instalado: no hay nada que contar
         return default_config
+
+    @staticmethod
+    def _park_cinema(config, previous_version):
+        """Cine se aparta en la 2.0. Solo al llegar de una versión anterior: después manda Ajustes."""
+        major = re.match(r"\d+", str(previous_version or ""))
+        if major and int(major.group()) >= 2:
+            return
+        settings = config["settings"] if isinstance(config.get("settings"), dict) else config.setdefault("settings", {})
+        shown = settings.get("sections_visibility")
+        settings["sections_visibility"] = {
+            "anime": True, "youtube": True, **(shown if isinstance(shown, dict) else {}), "movie": False
+        }
+        if not any(settings["sections_visibility"].values()):
+            settings["sections_visibility"]["anime"] = True
+        if config.get("active_mode") == "movie":
+            config["active_mode"] = "anime"
 
     def save_config(self, new_data):
         """Fusiona y guarda la configuración sin escrituras concurrentes ni JSON parcial."""
@@ -468,14 +587,8 @@ class AurionBridge:
         total_freed = 0
         try:
             temp_dir = tempfile.gettempdir()
-            protected_temp_names = {
-                "aurion_update.zip",
-                "aurion_new_version",
-                "aurion_restart.ps1",
-                "aurion_restart.bat",
-            }
             for f in os.listdir(temp_dir):
-                if f.startswith("aurion_") and f.lower() not in protected_temp_names:
+                if f.startswith("aurion_"):
                     full_p = os.path.join(temp_dir, f)
                     try:
                         if os.path.isfile(full_p):
@@ -575,6 +688,79 @@ class AurionBridge:
             pass
         return None
 
+    def get_cover_palette(self, image_url):
+        """Los dos colores con más presencia en una portada: {'light', 'dark'} o None."""
+        if not is_http_url(image_url):
+            return None
+        try:
+            request = urllib.request.Request(image_url, headers={'User-Agent': 'Mozilla/5.0'})
+            with urllib.request.urlopen(request, timeout=5) as response:
+                return cover_palette(self._read_limited_response(response, max_bytes=8 * 1024 * 1024))
+        except Exception:
+            return None
+
+    def get_openings(self, anilist_id):
+        """Openings de una serie: lista, vacía si no tiene, o None si no se ha podido preguntar."""
+        if isinstance(anilist_id, bool) or not isinstance(anilist_id, int) or anilist_id <= 0:
+            return []
+        try:
+            return fetch_openings(anilist_id)
+        except Exception:
+            return None
+
+    def get_opening_audio(self, url, start):
+        try:
+            return fetch_audio_chunk(url, start)
+        except Exception:
+            return None
+
+    def check_sites(self, urls):
+        """Indica qué sitios contestan: {url: bool}. Vacío si no hay conexión para saberlo."""
+        if not isinstance(urls, list):
+            return {}
+        targets = list(dict.fromkeys(url for url in urls if is_http_url(url)))[:12]
+        if not targets:
+            return {}
+
+        def answers(url):
+            # Una caída bloquea el sitio en la interfaz: se confirma con una petición normal
+            for method in ("HEAD", "GET"):
+                request = urllib.request.Request(url, method=method, headers={"User-Agent": "Mozilla/5.0"})
+                try:
+                    with urllib.request.urlopen(request, timeout=7):
+                        return True
+                except urllib.error.HTTPError as exc:
+                    # Un 403 o un 405 rechaza la comprobación, pero el sitio está en pie
+                    if exc.code not in {500, 502, 504} and not 520 <= exc.code <= 530:
+                        return True
+                except Exception:
+                    pass
+            return False
+
+        with ThreadPoolExecutor(max_workers=len(targets), thread_name_prefix="Aurion-Sites") as pool:
+            status = dict(zip(targets, pool.map(answers, targets)))
+        return status if any(status.values()) else {}
+
+    def search_anime(self, query):
+        """Animes que coinciden, cada uno con sus temporadas en orden. None si AniList no responde."""
+        if not isinstance(query, str) or not 2 <= len(query.strip()) <= 200:
+            return []
+        try:
+            return self._catalog.search(query.strip())
+        except Exception as exc:
+            print(f"[Catálogo] Falló la búsqueda: {exc}")
+            return None
+
+    def get_anime_collection(self, anime_id):
+        """Todas las temporadas, películas y OVAs del anime al que pertenece esa entrada."""
+        if not isinstance(anime_id, int) or isinstance(anime_id, bool) or anime_id <= 0:
+            return None
+        try:
+            return self._catalog.collection(anime_id)
+        except Exception as exc:
+            print(f"[Catálogo] No se pudo leer la colección: {exc}")
+            return None
+
     def search_media(self, mode, query):
         if mode not in {"anime", "movie"} or not isinstance(query, str):
             return []
@@ -595,9 +781,11 @@ class AurionBridge:
             query ($search: String) {
               Page (page: 1, perPage: 8) {
                 media (search: $search, type: ANIME, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
+                  id
                   title { romaji english native }
                   synonyms
                   coverImage { extraLarge large color }
+                  bannerImage
                   status
                   averageScore
                   seasonYear
@@ -648,11 +836,13 @@ class AurionBridge:
 
                 synonyms_list = a.get('synonyms') or []
                 results.append({
+                    'id': a.get('id'),
                     'title': chosen_title,
                     'alt_title': titles.get('english') or '',
                     'synonyms': synonyms_list[:5],
                     'image': high_res_img,
                     'color': cover_data.get('color'),
+                    'banner': a.get('bannerImage') or '',
                     'meta': f"{status} • ★ {score}"
                 })
             return results
@@ -705,18 +895,45 @@ class AurionBridge:
         if not self._window:
             return False
 
-        if getattr(self, '_is_maximized', False):
+        # El estado y el aspecto del botón cambian cuando la ventana avisa (_on_window_state)
+        if self._is_maximized:
             self._window.restore()
-            self._is_maximized = False
-            if sys.platform == 'win32':
-                self._set_window_movable(True)
         else:
             self._window.maximize()
-            self._is_maximized = True
-            if sys.platform == 'win32':
-                self._set_window_movable(False)
+        return True
 
-        return getattr(self, '_is_maximized', False)
+    def resize_window(self, edge):
+        """Estira la ventana desde un borde (n, s, e, w) o una esquina (ne, nw, se, sw)."""
+        if not self._window or self._is_maximized or self._companion.is_on or not isinstance(edge, str):
+            return False
+        return follow_mouse_resize(self._window, edge)
+
+    def move_window(self):
+        """Mueve la ventana con el ratón; soltarla en un borde de la pantalla la encaja."""
+        if not self._window:
+            return False
+        result = self._mover.follow_mouse(self._window, self._is_maximized, can_snap=not self._companion.is_on)
+        if result == "max":
+            self._window.maximize()
+        return bool(result)
+
+    def enter_companion(self, width, height):
+        """Deja Aurion en una tarjeta pequeña por encima de todo, para seguir un tutorial en el navegador."""
+        sizes = (width, height)
+        if not self._window or not all(isinstance(n, (int, float)) and 200 <= n <= 1000 for n in sizes):
+            return False
+        return self._companion.enter(self._window, width, height)
+
+    def leave_companion(self):
+        """Devuelve a Aurion su tamaño y su sitio, delante del navegador."""
+        return bool(self._window) and self._companion.leave(self._window)
+
+    def drag_extension_folder(self):
+        """Arrastra la carpeta de la extensión desde Aurion. Hay que llamarlo con el botón pulsado."""
+        path = os.path.normpath(self._extension_path())
+        if not self._window or not os.path.isdir(path):
+            return False
+        return drag_path_out(self._window, path)
 
     def _set_window_movable(self, movable=True):
         """Bloquea o desbloquea el movimiento de la ventana a nivel de Windows."""
@@ -803,744 +1020,158 @@ class AurionBridge:
         threading.Thread(target=worker, daemon=True).start()
         return True
 
-    def search_youtube(self, query: str, search_type: str = "video", page: int = 1, page_size: int = 12):
-        if not isinstance(query, str) or not query.strip() or len(query) > 2048:
-            return []
-
-        query = query.strip()
-        is_direct_url = query.startswith(("http://", "https://"))
-        if is_direct_url and not is_trusted_youtube_url(query):
-            return []
+    # ---------------------------------------------------------------- YouTube
+    @staticmethod
+    def _youtube_answer(work):
+        """Los fallos llegan a la interfaz como {'error': mensaje}, nunca como una lista vacía."""
         try:
-            page = max(1, min(int(page), 1000))
-            page_size = max(1, min(int(page_size), 50))
+            return work()
+        except YouTubeError as exc:
+            return {"error": str(exc)}
+        except Exception as exc:
+            print(f"[YouTube] {type(exc).__name__}: {exc}")
+            return {"error": "YouTube ha cambiado algo y no entiendo su respuesta."}
+
+    @staticmethod
+    def _page_bounds(start, count):
+        try:
+            return max(0, min(int(start), 10000)), max(1, min(int(count), 60))
         except (TypeError, ValueError):
-            page, page_size = 1, 12
-        search_type = search_type if search_type in {"video", "playlist"} else "video"
-        start_idx = (page - 1) * page_size + 1
-        end_idx = start_idx + page_size - 1
+            return 0, 12
 
-        ydl_opts = {
-            'quiet': True,
-            'skip_download': True,
-            'extract_flat': 'in_playlist',
-            'no_warnings': True,
-            'ignoreerrors': True,
-            'skip_playlist_after_errors': 0,
-            'extractor_args': {
-                'youtube': {
-                    'player_client': ['tv_embedded', 'web']
-                }
-            }
-        }
+    def prepare_youtube(self):
+        """Carga yt-dlp por adelantado para que el primer vídeo no espere."""
+        def work():
+            try:
+                from yt_dlp.extractor.youtube import YoutubeIE  # noqa: F401
+            except Exception as exc:
+                print(f"[YouTube] {exc}")
 
-        results = []
-        try:
-            import yt_dlp
-            with yt_dlp.YoutubeDL(ydl_opts) as ydl:
-                if is_direct_url:
-                    is_pl = ('list=' in query and 'watch?v=' not in query) or ('/playlist?' in query)
-                    # Extraer ID limpio si es un enlace de vídeo directo (watch?v=, youtu.be/, shorts/)
-                    vid_id_match = re.search(r'(?:v=|youtu\.be/|shorts/|embed/)([a-zA-Z0-9_-]{11})', query)
+        threading.Thread(target=work, daemon=True).start()
+        return True
 
-                    if vid_id_match and not is_pl:
-                        vid_id = vid_id_match.group(1)
-                        clean_watch_url = f"https://www.youtube.com/watch?v={vid_id}"
-                        info = ydl.extract_info(clean_watch_url, download=False)
+    def search_youtube(self, query, search_type="video", start=0, count=12):
+        """{'items', 'more'} o {'error'}. Un enlace de vídeo o de lista devuelve {'open', 'id'}."""
+        if not isinstance(query, str) or not query.strip() or len(query) > 2048:
+            return {"items": [], "more": False}
+        query = query.strip()
+        if query.startswith(("http://", "https://")) or re.match(r"(?:www\.|m\.)?youtu(?:be\.com|\.be)/", query):
+            link = query if "://" in query else "https://" + query
+            if not is_trusted_youtube_url(link):
+                return {"error": "Ese enlace no es de YouTube."}
+            video_id, list_id = video_id_from(link), list_id_from(link) if "list=" in link else None
+            if list_id and (not video_id or not list_id.startswith("RD")):
+                return {"open": "playlist", "id": list_id}
+            if video_id:
+                return {"open": "video", "id": video_id}
+            return {"open": "channel", "id": link}
+        start, count = self._page_bounds(start, count)
+        return self._youtube_answer(lambda: self.downloader.youtube.search(query, search_type, start, count))
 
-                        # Fallback instantáneo por oEmbed oficial si YouTube bloquea la consulta plana
-                        if not info or not info.get('title'):
-                            try:
-                                oembed_url = f"https://www.youtube.com/oembed?url={ urllib.parse.quote(clean_watch_url) }&format=json"
-                                req = urllib.request.Request(oembed_url, headers={'User-Agent': 'Mozilla/5.0'})
-                                with urllib.request.urlopen(req, timeout=4) as resp:
-                                    oe = json.loads(self._read_limited_response(resp, max_bytes=256 * 1024).decode("utf-8"))
-                                    info = {
-                                        'id': vid_id,
-                                        'title': oe.get('title', 'Vídeo de YouTube'),
-                                        'uploader': oe.get('author_name', 'YouTube'),
-                                        'channel_url': oe.get('author_url', ''),
-                                        'duration': 0,
-                                        'url': clean_watch_url,
-                                        'thumbnail': f"https://i.ytimg.com/vi/{vid_id}/hqdefault.jpg"
-                                    }
-                            except Exception:
-                                pass
+    def get_video_details(self, video):
+        """Ficha del vídeo: calidades que existen, tamaños, fotogramas y datos del canal."""
+        video_id = video_id_from(video) if isinstance(video, str) and len(video) <= 2048 else None
+        if not video_id:
+            return {"error": "Ese enlace no es de un vídeo."}
+        return self._youtube_answer(lambda: self.downloader.youtube.details(video_id))
 
-                        targets = [('video', info)] if info else []
-                    else:
-                        info = ydl.extract_info(query, download=False) or {}
-                        raw_entries = info.get('entries', []) if 'entries' in info else ([info] if info else [])
-                        targets = [('playlist' if is_pl else 'video', e) for e in raw_entries if e]
-                elif search_type == "playlist":
-                    raw_playlists = []
-                    try:
-                        clean_q = urllib.parse.quote(query)
-                        search_url = f"https://www.youtube.com/results?search_query={clean_q}&sp=EgIQAw%253D%253D"
-                        req = urllib.request.Request(
-                            search_url,
-                            headers={
-                                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-                                "Accept-Language": "es-ES,es;q=0.9",
-                                "Cookie": "SOCS=CAESEwgDEgk2NzI2MDI2NDgaAmVzIAEaBgiA_LyaBg;"
-                            }
-                        )
-                        ctx_pl = ssl.create_default_context()
-
-                        with urllib.request.urlopen(req, context=ctx_pl, timeout=4) as resp:
-                            html_content = self._read_limited_response(resp, max_bytes=10 * 1024 * 1024).decode("utf-8", errors="ignore")
-
-                        match = re.search(r'ytInitialData\s*=\s*({.+?});(?:</script>|\n)', html_content)
-                        if match:
-                            yt_data = json.loads(match.group(1))
-                            sections = yt_data.get('contents', {}).get('twoColumnSearchResultsRenderer', {}).get('primaryContents', {}).get('sectionListRenderer', {}).get('contents', [])
-                            for sec in sections:
-                                items = sec.get('itemSectionRenderer', {}).get('contents', [])
-                                for item in items:
-                                    pl = item.get('playlistRenderer')
-                                    if not pl:
-                                        continue
-
-                                    pl_id = pl.get('playlistId', '')
-                                    if not pl_id:
-                                        continue
-
-                                    title = pl.get('title', {}).get('simpleText') or ''
-                                    if not title:
-                                        runs = pl.get('title', {}).get('runs', [])
-                                        title = "".join(r.get('text', '') for r in runs) or 'Lista de Reproducción'
-
-                                    uploader = 'YouTube'
-                                    byline = pl.get('shortBylineText', {}).get('runs', [])
-                                    if byline:
-                                        uploader = byline[0].get('text', 'YouTube')
-
-                                    video_count = pl.get('videoCount', '0')
-
-                                    thumb_url = ''
-                                    thumbs = pl.get('thumbnails', [{}])[0].get('thumbnails', [])
-                                    if thumbs:
-                                        thumb_url = thumbs[-1].get('url', '')
-                                    if not thumb_url:
-                                        thumb_url = f"https://i.ytimg.com/vi/{pl_id}/hqdefault.jpg"
-
-                                    raw_playlists.append({
-                                        'id': pl_id,
-                                        'is_playlist': True,
-                                        'title': title,
-                                        'uploader': uploader,
-                                        'item_count': video_count,
-                                        'url': f"https://www.youtube.com/playlist?list={pl_id}",
-                                        'thumbnail': thumb_url
-                                    })
-                    except Exception as err_fast_pl:
-                        print(f"[FAST PL ERROR]: {err_fast_pl}")
-
-                    if raw_playlists:
-                        results.extend(raw_playlists[start_idx - 1:end_idx])
-                        targets = []
-                    else:
-                        pl_url = f"https://www.youtube.com/results?search_query={urllib.parse.quote(query)}&sp=EgIQAw%253D%253D"
-                        ydl.params['playlist_items'] = f"{start_idx}-{end_idx}"
-                        info_pl = ydl.extract_info(pl_url, download=False) or {}
-                        raw_entries = info_pl.get('entries', []) or []
-                        targets = [('playlist', e) for e in raw_entries if e][:page_size]
-                else:
-                    search_limit = min(500, max(25, page * page_size + 10))
-                    search_term = f"ytsearch{search_limit}:{query}"
-                    try:
-                        info_videos = ydl.extract_info(search_term, download=False) or {}
-                    except Exception as err_srch:
-                        print(f"[YT SEARCH RETRY ERROR]: {err_srch}")
-                        info_videos = {}
-
-                    all_entries = list(info_videos.get('entries', []) or [])
-                    if len(all_entries) >= start_idx:
-                        raw_entries = all_entries[start_idx - 1:end_idx]
-                    else:
-                        raw_entries = all_entries if all_entries else []
-                    targets = [('video', e) for e in raw_entries if e]
-
-                for item_type, entry in targets:
-                    if not entry:
-                        continue
-
-                    vid_id = entry.get('id', '')
-                    raw_title = (entry.get('title') or '').strip()
-                    if not vid_id or not raw_title or raw_title.lower() in ['[private video]', '[deleted video]']:
-                        continue
-
-                    uploader = entry.get('uploader') or entry.get('channel') or 'YouTube'
-
-                    if item_type == 'playlist' or entry.get('_type') == 'playlist':
-                        raw_url = entry.get('url') or ''
-                        clean_pl_id = vid_id
-
-                        if 'list=' in raw_url:
-                            clean_pl_id = raw_url.split('list=')[-1].split('&')[0]
-                        elif clean_pl_id.startswith('VL'):
-                            clean_pl_id = clean_pl_id[2:]
-
-                        p_count = entry.get('playlist_count') or entry.get('item_count') or 0
-
-                        thumb_url = ''
-                        thumbs_list = entry.get('thumbnails') or []
-                        for t in reversed(thumbs_list):
-                            u = t.get('url', '')
-                            if u and 'sqp=' not in u and not u.endswith('.webp'):
-                                thumb_url = u
-                                break
-
-                        if not thumb_url and thumbs_list:
-                            thumb_url = thumbs_list[-1].get('url', '')
-
-                        vid_match = re.search(r'/(?:vi|vi_webp)/([a-zA-Z0-9_-]{11})/', thumb_url)
-                        if vid_match:
-                            thumb_url = f"https://i.ytimg.com/vi/{vid_match.group(1)}/hqdefault.jpg"
-                        elif '/vi/PL' in thumb_url or '/vi/VL' in thumb_url or not thumb_url:
-                            first_sub = ''
-                            sub_entries = entry.get('entries') or []
-                            if sub_entries and sub_entries[0]:
-                                first_sub = sub_entries[0].get('id') or ''
-                            if not first_sub and 'v=' in raw_url:
-                                first_sub = raw_url.split('v=')[-1].split('&')[0]
-
-                            if first_sub and len(first_sub) == 11:
-                                thumb_url = f"https://i.ytimg.com/vi/{first_sub}/hqdefault.jpg"
-                            elif thumbs_list:
-                                thumb_url = thumbs_list[0].get('url', '')
-
-                        final_pl_url = f"https://www.youtube.com/playlist?list={clean_pl_id}"
-
-                        results.append({
-                            'id': clean_pl_id,
-                            'is_playlist': True,
-                            'title': raw_title,
-                            'uploader': uploader,
-                            'item_count': p_count,
-                            'url': final_pl_url,
-                            'thumbnail': thumb_url
-                        })
-                    else:
-                        duration_sec = entry.get('duration') or 0
-                        if duration_sec:
-                            total_s = int(duration_sec)
-                            h = total_s // 3600
-                            m = (total_s % 3600) // 60
-                            s = total_s % 60
-                            if h > 0:
-                                duration_str = f"{h} h {m} min"
-                            elif m > 0:
-                                duration_str = f"{m} min {s} s" if s > 0 else f"{m} min"
-                            else:
-                                duration_str = f"{s} s"
-                        else:
-                            duration_str = "--:--"
-
-                        thumb_url = entry.get('thumbnail') or f"https://i.ytimg.com/vi/{vid_id}/hqdefault.jpg"
-                        channel_url = entry.get('uploader_url') or entry.get('channel_url') or ''
-                        if not channel_url and entry.get('channel_id'):
-                            channel_url = f"https://www.youtube.com/channel/{entry.get('channel_id')}"
-
-                        results.append({
-                            'id': vid_id,
-                            'is_playlist': False,
-                            'title': raw_title,
-                            'uploader': uploader,
-                            'channel_url': channel_url,
-                            'duration': duration_str,
-                            'url': entry.get('url') or f"https://www.youtube.com/watch?v={vid_id}",
-                            'thumbnail': thumb_url
-                        })
-        except Exception as e:
-            print(f"[ERROR YT SEARCH] {e}")
-            return []
-
-        return results
-
-    def get_channel_details(self, channel_url_or_name: str, start_index: int = 1, count: int = 24, *args, **kwargs):
-        """Extracción ultrarrápida en una sola pasada: perfil y vídeos en una sola llamada ligera."""
-        if not channel_url_or_name or not str(channel_url_or_name).strip():
-            return None
-
-        target = str(channel_url_or_name).strip()
-        if len(target) > 2048:
-            return None
-
+    def get_channel_details(self, channel_url_or_name, start=0, count=24):
+        target = str(channel_url_or_name or "").strip()
+        if not target or len(target) > 2048:
+            return {"error": "Ese enlace no es de un canal."}
         if target.startswith(("http://", "https://")):
             if not is_trusted_youtube_url(target):
-                return None
+                return {"error": "Ese enlace no es de YouTube."}
         else:
-            target = re.split(r'\s+(?:and|y|&)\s+', target, flags=re.IGNORECASE)[0].strip()
-            clean_handle = re.sub(r'[^a-zA-Z0-9_\-\.]', '', target.lstrip('@'))[:100]
-            if not clean_handle:
-                return None
-            target = f"https://www.youtube.com/@{clean_handle}"
+            handle = re.sub(r"[^\w\-.]", "", target.lstrip("@"))[:100]
+            if not handle:
+                return {"error": "Ese enlace no es de un canal."}
+            target = "https://www.youtube.com/@" + urllib.parse.quote(handle)
+        start, count = self._page_bounds(start, count)
+        return self._youtube_answer(lambda: self.downloader.youtube.channel(target, start, count))
 
-        try:
-            start_index = max(1, min(int(start_index), 10000))
-            count = max(1, min(int(count), 50))
-        except (TypeError, ValueError):
-            start_index, count = 1, 24
+    def get_playlist_details(self, playlist_url):
+        value = str(playlist_url or "").strip()
+        if value.startswith(("http://", "https://")) and not is_trusted_youtube_url(value):
+            return {"error": "Ese enlace no es de YouTube."}
+        list_id = list_id_from(value) if len(value) <= 2048 else None
+        if not list_id:
+            return {"error": "Ese enlace no es de una lista."}
+        return self._youtube_answer(lambda: self.downloader.youtube.playlist(list_id))
 
-        base_channel_url = target.split('?')[0].rstrip('/')
-        for tab in ['/featured', '/shorts', '/streams', '/live', '/playlists', '/community', '/videos']:
-            if base_channel_url.endswith(tab):
-                base_channel_url = base_channel_url[:-len(tab)]
+    def get_recent_youtube(self, limit=12):
+        """Lo último que se ha bajado de YouTube y sigue en el disco."""
+        limit = max(1, min(limit, 40)) if type(limit) is int else 12
+        found, seen = [], set()
+        for item in self.db.get_history("youtube", "").get("items", []):
+            path = item.get("file_path") or ""
+            video_id = video_id_from(item.get("source_url"))
+            if not video_id or path in seen or not os.path.isfile(path):
+                continue
+            seen.add(path)
+            found.append({
+                "id": video_id, "title": item.get("title") or "", "label": item.get("resolution") or "",
+                "bytes": item.get("size_bytes") or 0, "path": path, "date": item.get("created_at") or "",
+            })
+            if len(found) >= limit:
                 break
+        return found
 
-        videos_url = f"{base_channel_url}/videos"
-        end_index = start_index + count - 1
+    def _notify_update(self, state):
+        if self._window:
+            self._window.evaluate_js(f"window.onUpdateState && window.onUpdateState({json.dumps(state)})")
 
-        def format_num(val):
-            if not val or not isinstance(val, (int, float)):
-                return "--"
-            if val >= 1_000_000:
-                return f"{val / 1_000_000:.1f} M".replace('.0', '')
-            if val >= 1_000:
-                return f"{val / 1_000:.1f} K".replace('.0', '')
-            return str(int(val))
-
-        opts = {
-            'quiet': True,
-            'skip_download': True,
-            'extract_flat': 'in_playlist',
-            'no_warnings': True,
-            'playlist_items': f'{start_index}-{end_index}',
-            'extractor_args': {
-                'youtube': {
-                    'skip': ['dash', 'hls', 'translated_subs'],
-                    'player_client': ['android', 'web']
-                }
-            }
-        }
-
-        try:
-            import yt_dlp
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(videos_url, download=False)
-                if not info:
-                    return None
-
-                title = info.get('channel') or info.get('uploader') or info.get('title') or 'Canal'
-                subs = format_num(info.get('channel_follower_count') or info.get('subscriber_count'))
-                views = format_num(info.get('view_count'))
-                desc = (info.get('description') or '').strip()[:240]
-
-                avatar_url = (
-                    info.get('uploader_avatar') or
-                    info.get('channel_avatar') or
-                    info.get('avatar') or ''
-                )
-                banner_url = (
-                    info.get('banner') or
-                    info.get('channel_banner') or
-                    info.get('uploader_banner') or ''
-                )
-
-                thumbs = info.get('thumbnails') or []
-                for t in thumbs:
-                    u = t.get('url', '')
-                    if not u:
-                        continue
-                    if not banner_url and any(k in u for k in ['banner', 'w1060', 'w2120', 'w2560', 'fcrop64']):
-                        banner_url = u
-                    elif not avatar_url and any(k in u for k in ['yt3.ggpht.com', 'avatar', '=s', 'photo.jpg']):
-                        if 'banner' not in u:
-                            avatar_url = u
-
-                if not avatar_url:
-                    for t in thumbs:
-                        u = t.get('url', '')
-                        if 'yt3.ggpht.com' in u or 'photo.jpg' in u:
-                            avatar_url = u
-                            break
-                    if not avatar_url and thumbs:
-                        avatar_url = thumbs[0].get('url', '')
-
-                if avatar_url and '=s' in avatar_url:
-                    avatar_url = re.sub(r'=s\d+.*?$', '=s240-c-k-c0x00ffffff-no-rj', avatar_url)
-
-                raw_entries = info.get('entries', []) or []
-                video_list = []
-
-                for entry in raw_entries:
-                    if not entry:
-                        continue
-                    vid_id = entry.get('id', '')
-                    entry_title = entry.get('title', '')
-                    if not vid_id or vid_id in ['videos', 'shorts', 'streams', 'live']:
-                        continue
-                    if entry_title.strip().lower() in ['videos', 'vídeos', 'shorts', 'live', 'directos']:
-                        continue
-
-                    dur = entry.get('duration') or 0
-                    if dur:
-                        total_s = int(dur)
-                        h = total_s // 3600
-                        m = (total_s % 3600) // 60
-                        s = total_s % 60
-                        dur_str = f"{h}:{m:02d}:{s:02d}" if h > 0 else f"{m}:{s:02d}"
-                    else:
-                        dur_str = "--:--"
-
-                    v_thumb = entry.get('thumbnail') or f"https://i.ytimg.com/vi/{vid_id}/hqdefault.jpg"
-                    v_views = format_num(entry.get('view_count'))
-
-                    video_list.append({
-                        'id': vid_id,
-                        'title': entry_title or 'Sin título',
-                        'duration': dur_str,
-                        'url': entry.get('url') or f"https://www.youtube.com/watch?v={vid_id}",
-                        'thumbnail': v_thumb,
-                        'views': v_views,
-                        'uploader': title
-                    })
-
-                return {
-                    'title': title,
-                    'url': base_channel_url,
-                    'avatar': avatar_url,
-                    'banner': banner_url,
-                    'subscribers': subs,
-                    'views': views,
-                    'description': desc or 'Canal oficial de YouTube',
-                    'videos': video_list
-                }
-        except Exception as e:
-            print(f"[BRIDGE YT ERROR] {e}")
-            return None
-
-    def get_playlist_details(self, playlist_url: str):
-        """Extrae la información completa de una lista de reproducción de YouTube con soporte resiliente."""
-        if not playlist_url or not playlist_url.strip():
-            return None
-
-        raw_url = playlist_url.strip()
-        if len(raw_url) > 2048:
-            return None
-
-        if 'list=' in raw_url:
-            list_id = raw_url.split('list=', 1)[1].split('&')[0]
-        elif raw_url.startswith(("http://", "https://")):
-            if not is_trusted_youtube_url(raw_url):
-                return None
-            return None
-        else:
-            list_id = raw_url
-
-        if list_id.startswith('VL'):
-            list_id = list_id[2:]
-        if not re.fullmatch(r'[A-Za-z0-9_-]{10,60}', list_id):
-            return None
-        raw_url = f"https://www.youtube.com/playlist?list={list_id}"
-
-        opts = {
-            'quiet': True,
-            'skip_download': True,
-            'extract_flat': 'in_playlist',
-            'no_warnings': True,
-            'ignoreerrors': True,
-            'socket_timeout': 6,
-            'extractor_args': {
-                'youtube': {
-                    'skip': ['dash', 'hls', 'translated_subs'],
-                    'player_client': ['android']
-                }
-            }
-        }
-        try:
-            import yt_dlp
-            with yt_dlp.YoutubeDL(opts) as ydl:
-                info = ydl.extract_info(raw_url, download=False)
-                if not info:
-                    return None
-
-                entries = info.get('entries') or []
-                if not entries and info.get('id'):
-                    entries = [info]
-
-                title = info.get('title') or 'Lista de Reproducción'
-                uploader = info.get('uploader') or info.get('channel') or 'YouTube'
-
-                video_list = []
-                for entry in entries:
-                    if not entry:
-                        continue
-                    vid_id = entry.get('id', '')
-                    raw_title = (entry.get('title') or '').strip()
-                    if not vid_id or not raw_title or raw_title.lower() in ['[private video]', '[deleted video]', 'sin título', '']:
-                        continue
-
-                    dur = entry.get('duration') or 0
-                    if dur:
-                        total_s = int(dur)
-                        h = total_s // 3600
-                        m = (total_s % 3600) // 60
-                        s = total_s % 60
-                        dur_str = f"{h}:{m:02d}:{s:02d}" if h > 0 else f"{m}:{s:02d}"
-                    else:
-                        dur_str = "--:--"
-
-                    v_thumb = entry.get('thumbnail') or f"https://i.ytimg.com/vi/{vid_id}/hqdefault.jpg"
-                    video_list.append({
-                        'id': vid_id,
-                        'title': raw_title,
-                        'duration': dur_str,
-                        'url': entry.get('url') or f"https://www.youtube.com/watch?v={vid_id}",
-                        'thumbnail': v_thumb,
-                        'uploader': entry.get('uploader') or uploader
-                    })
-
-                first_thumb = video_list[0]['thumbnail'] if video_list else ''
-                return {
-                    'title': title,
-                    'uploader': uploader,
-                    'thumbnail': first_thumb,
-                    'count': len(video_list),
-                    'videos': video_list
-                }
-        except Exception as e:
-            print(f"[BRIDGE PLAYLIST ERROR] {e}")
-            return None
+    def get_update_state(self):
+        return self.updater.state
 
     def check_for_updates(self):
-        """Comprueba en GitHub Releases si hay una versión superior a la instalada."""
-        CURRENT_VERSION = APP_VERSION
-        REPO_NAME = GITHUB_REPO
-
-        def _worker():
-            try:
-                time.sleep(1.5)
-
-                url = f"https://api.github.com/repos/{REPO_NAME}/releases/latest"
-                req = urllib.request.Request(
-                    url,
-                    headers={
-                        "User-Agent": "Aurion-Desktop-App",
-                        "Accept": "application/vnd.github.v3+json"
-                    }
-                )
-
-                ctx = ssl.create_default_context()
-
-                with urllib.request.urlopen(req, context=ctx, timeout=10) as response:
-                    if response.status != 200:
-                        return
-                    response_data = self._read_limited_response(response, max_bytes=2 * 1024 * 1024)
-
-                data = json.loads(response_data.decode("utf-8"))
-                if not isinstance(data, dict):
-                    return
-
-                tag_name = data.get("tag_name", "").strip().lstrip("v")
-                if not tag_name:
-                    return
-
-                def parse_version_numbers(v_str):
-                    return [int(n) for n in re.findall(r"\d+", v_str)]
-
-                if parse_version_numbers(tag_name) > parse_version_numbers(CURRENT_VERSION):
-                    download_url = release_zip_asset_url(data)
-                    if not download_url or not is_trusted_update_url(download_url):
-                        print("[check_for_updates] La release no incluye un ZIP instalable de Aurion.")
-                        return
-
-                    if self._window:
-                        release_body = data.get("body")
-                        if not isinstance(release_body, str):
-                            release_body = "Nueva versión disponible."
-                        payload = {
-                            "latest": tag_name,
-                            "version": tag_name,
-                            "url": download_url,
-                            "download_url": download_url,
-                            "body": release_body[:20000]
-                        }
-                        self._window.evaluate_js(f"window.onUpdateAvailable && window.onUpdateAvailable({json.dumps(payload)})")
-
-            except Exception as e:
-                print(f"[check_for_updates] Error comprobando actualización: {e}")
-
-        threading.Thread(target=_worker, daemon=True).start()
-
-    def start_auto_update(self, download_url):
-        """Actualización ultrarrápida acelerada por aria2c (16 hilos) con fallback nativo y robocopy."""
-        def download_and_run():
-            try:
-                temp_dir = tempfile.gettempdir()
-                ps1_path = os.path.join(temp_dir, "aurion_restart.ps1")
-                zip_path = os.path.join(temp_dir, "aurion_update.zip")
-
-                app_exe_path = os.path.abspath(
-                    sys.executable if getattr(sys, 'frozen', False)
-                    else os.path.join(os.path.dirname(__file__), "..", "dist", "Aurion", "Aurion.exe")
-                )
-                install_dir = os.path.dirname(app_exe_path)
-
-                staging_dir = os.path.join(temp_dir, "aurion_new_version")
-                if os.path.exists(staging_dir):
-                    shutil.rmtree(staging_dir, ignore_errors=True)
-                os.makedirs(staging_dir, exist_ok=True)
-
-                if download_url == "local_mock_update":
-                    for pct in [20, 50, 75, 90, 100]:
-                        time.sleep(0.2)
-                        if self._window:
-                            self._window.evaluate_js(f"window.onUpdateProgress && window.onUpdateProgress({pct});")
-                elif not is_trusted_update_url(download_url):
-                    raise ValueError("La URL de actualización no pertenece a una release oficial de Aurion en GitHub.")
-                else:
-                    zip_path = os.path.join(temp_dir, "aurion_update.zip")
-                    if os.path.exists(zip_path):
-                        os.remove(zip_path)
-
-                    downloaded_ok = False
-                    # 1. Intentar descarga Turbo con aria2c a 16 hilos si está disponible
-                    if self.downloader and self.downloader.has_aria2:
-                        try:
-                            if self._window:
-                                self._window.evaluate_js("window.onUpdateProgress && window.onUpdateProgress(15);")
-                            aria_cmd = [
-                                self.downloader.aria2_path,
-                                '-x16', '-s16', '-k1M',
-                                '--file-allocation=none',
-                                '--allow-overwrite=true',
-                                '--auto-file-renaming=false',
-                                '-d', temp_dir,
-                                '-o', 'aurion_update.zip',
-                                download_url
-                            ]
-                            flags = 0x08000000 if sys.platform == 'win32' else 0
-                            proc = subprocess.Popen(
-                                aria_cmd,
-                                stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL,
-                                creationflags=flags
-                            )
-                            pct_sim = 15
-                            while proc.poll() is None:
-                                pct_sim = min(92, pct_sim + 7)
-                                if self._window:
-                                    self._window.evaluate_js(f"window.onUpdateProgress && window.onUpdateProgress({pct_sim});")
-                                time.sleep(0.25)
-                            if (
-                                proc.returncode == 0
-                                and os.path.exists(zip_path)
-                                and 1024 * 100 < os.path.getsize(zip_path) <= 512 * 1024 * 1024
-                            ):
-                                downloaded_ok = True
-                        except Exception as aria_err:
-                            print(f"[AutoUpdate] Fallback a descarga estándar ({aria_err})")
-
-                    # 2. Fallback en streaming HTTP si aria2c no estaba disponible
-                    if not downloaded_ok:
-                        ctx = ssl.create_default_context()
-                        req = urllib.request.Request(download_url, headers={'User-Agent': 'AurionApp'})
-                        with urllib.request.urlopen(req, context=ctx, timeout=40) as resp:
-                            if not is_trusted_update_redirect_url(resp.geturl()):
-                                raise ValueError("GitHub redirigió la actualización a un host no permitido.")
-                            total_length = resp.getheader('content-length')
-                            total_bytes = int(total_length) if total_length else 0
-                            max_update_bytes = 512 * 1024 * 1024
-                            if total_bytes > max_update_bytes:
-                                raise ValueError("La actualización supera el tamaño máximo permitido.")
-                            downloaded = 0
-                            chunk_size = 128 * 1024
-                            with open(zip_path, 'wb') as f:
-                                while True:
-                                    chunk = resp.read(chunk_size)
-                                    if not chunk:
-                                        break
-                                    downloaded += len(chunk)
-                                    if downloaded > max_update_bytes:
-                                        raise ValueError("La actualización supera el tamaño máximo permitido.")
-                                    f.write(chunk)
-                                    if total_bytes and self._window:
-                                        pct = min(92, round((downloaded / total_bytes) * 92, 1))
-                                        self._window.evaluate_js(f"window.onUpdateProgress && window.onUpdateProgress({pct});")
-
-                    if self._window:
-                        self._window.evaluate_js("window.onUpdateProgress && window.onUpdateProgress(96);")
-
-                    if not os.path.isfile(zip_path) or os.path.getsize(zip_path) < 1024 * 100:
-                        raise ValueError("El archivo de actualización está vacío o incompleto.")
-                    safe_extract_zip(zip_path, staging_dir)
-
-                    if self._window:
-                        self._window.evaluate_js("window.onUpdateProgress && window.onUpdateProgress(100);")
-                    time.sleep(0.4)
-
-                    subdirs = [
-                        os.path.join(staging_dir, d)
-                        for d in os.listdir(staging_dir)
-                        if os.path.isdir(os.path.join(staging_dir, d))
-                    ]
-                    if len(subdirs) == 1 and not any(os.path.isfile(os.path.join(staging_dir, f)) for f in os.listdir(staging_dir)):
-                        staging_dir = subdirs[0]
-
-                    expected_executable = os.path.join(staging_dir, "Aurion.exe")
-                    if not os.path.isfile(expected_executable):
-                        raise ValueError("El paquete de actualización no contiene Aurion.exe en su raíz.")
-
-                def ps_quote(value):
-                    return "'" + str(value).replace("'", "''") + "'"
-
-                script_lines = [
-                    "$ErrorActionPreference = 'Stop'",
-                    f"$stagingDir = {ps_quote(staging_dir)}",
-                    f"$installDir = {ps_quote(install_dir)}",
-                    f"$appExePath = {ps_quote(app_exe_path)}",
-                    f"$updateZip = {ps_quote(zip_path)}",
-                    "while (Get-Process -Name 'Aurion' -ErrorAction SilentlyContinue) {",
-                    "    Start-Sleep -Seconds 1",
-                    "}",
-                    "Start-Sleep -Seconds 1",
-                    "if (-not (Test-Path -LiteralPath $stagingDir)) { throw 'No existe la carpeta de actualización.' }",
-                    "& robocopy.exe $stagingDir $installDir /E /R:3 /W:1 /NP /NFL /NDL | Out-Null",
-                    "if ($LASTEXITCODE -ge 8) { throw ('Robocopy terminó con código ' + $LASTEXITCODE) }",
-                    "Start-Process -FilePath $appExePath",
-                    "Start-Sleep -Seconds 2",
-                    "Remove-Item -LiteralPath $stagingDir -Recurse -Force -ErrorAction SilentlyContinue",
-                    "Remove-Item -LiteralPath $updateZip -Force -ErrorAction SilentlyContinue",
-                    "Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue",
-                ]
-                powershell_content = "\n".join(script_lines) + "\n"
-                with open(ps1_path, "w", encoding="utf-8") as script_file:
-                    script_file.write(powershell_content)
-
-                creation_flags = 0x08000000 if sys.platform == "win32" else 0
-                subprocess.Popen(
-                    [
-                        "powershell.exe",
-                        "-NoLogo",
-                        "-NoProfile",
-                        "-NonInteractive",
-                        "-WindowStyle",
-                        "Hidden",
-                        "-ExecutionPolicy",
-                        "Bypass",
-                        "-File",
-                        ps1_path,
-                    ],
-                    creationflags=creation_flags,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
-
-                if self._window:
-                    self._window.destroy()
-                os._exit(0)
-
-            except Exception as e:
-                err_msg = str(e).replace('"', '\\"').replace("'", "\\'")
-                print(f"[AutoUpdate Error]: {e}")
-                if self._window:
-                    self._window.evaluate_js(f"alert('Error exacto de Python:\\n{err_msg}');")
-                    self._window.evaluate_js("window.onUpdateError && window.onUpdateError();")
-
-        threading.Thread(target=download_and_run, daemon=True).start()
+        """Busca ahora; el resultado llega a la interfaz por `onUpdateState`."""
+        self.updater.check_now()
         return True
+
+    def restart_to_update(self, look=None):
+        """Cierra Aurion para ponerse la versión lista y volver a abrirse en el mismo sitio."""
+        if not self._window or not self.updater.request_restart():
+            return False
+        screen = {"maximized": self._is_maximized, "from": APP_VERSION, "to": self.updater.state["version"]}
+        if not self._is_maximized:
+            screen.update(x=self._window.x, y=self._window.y, width=self._window.width, height=self._window.height)
+        colors = look if isinstance(look, dict) else {}
+        screen["look"] = {
+            name: value for name, value in colors.items()
+            if name in ("paper", "ink", "seal") and re.fullmatch(r"#[0-9a-f]{6}", str(value))
+        }
+        self.updater.remember_screen(**screen)
+        threading.Timer(0.1, self.close_app).start()  # primero se contesta a la interfaz
+        return True
+
+    def on_interface_ready(self):
+        """La interfaz ya se ve. Tras un reinicio, además, recupera la ventana maximizada."""
+        self.updater.mark_alive()
+        if self._starts_maximized and self._window:
+            self._starts_maximized = False
+            self._window.maximize()
+        return True
+
+    def get_news(self):
+        """Novedades de la versión instalada y de las que se hayan saltado, la más nueva primero."""
+        try:
+            with open(os.path.join(_PROJECT_ROOT, "frontend", "news.json"), encoding="utf-8") as file:
+                editions = json.load(file)
+        except (OSError, ValueError):
+            editions = []
+        current, seen = parse_version(APP_VERSION), parse_version(self.config.get("news_seen"))
+        editions = [edition for edition in editions if parse_version(edition["version"]) <= current]
+        unseen = [edition for edition in editions if seen and parse_version(edition["version"]) > seen]
+        return {
+            "current": APP_VERSION,
+            "from": self.config.get("news_seen") or "",
+            "is_new": bool(unseen),
+            "editions": unseen or editions[:1],
+        }
+
+    def mark_news_seen(self):
+        return self.save_config({"news_seen": APP_VERSION})
 
     def get_engine_running_state(self):
         """Devuelve True solo si el motor de descargas está ejecutando tareas activamente."""
@@ -1591,20 +1222,76 @@ class AurionBridge:
             print(f"[open_download_diagnostics] Error: {exc}")
             return False
 
+    @staticmethod
+    def _extension_path():
+        """Carpeta de la extensión que trae este Aurion."""
+        if getattr(sys, 'frozen', False):
+            exe_dir = os.path.dirname(sys.executable)
+            candidates = [
+                os.path.join(exe_dir, 'extension'),
+                os.path.join(exe_dir, '_internal', 'extension'),
+                os.path.join(getattr(sys, '_MEIPASS', exe_dir), 'extension')
+            ]
+            return next((p for p in candidates if os.path.exists(p)), candidates[0])
+        return os.path.join(_PROJECT_ROOT, 'extension')
+
+    def bundled_extension_version(self):
+        try:
+            with open(os.path.join(self._extension_path(), 'manifest.json'), encoding='utf-8') as manifest:
+                version = json.load(manifest).get('version', '')
+        except (OSError, ValueError, AttributeError):
+            return ''
+        return version if isinstance(version, str) else ''
+
+    def on_extension_hello(self, data):
+        """La extensión avisa de que está instalada: qué navegador, qué versión y si acaba de llegar."""
+        browser, version = data.get('browser'), data.get('version')
+        if not isinstance(browser, str) or browser not in self._get_known_browser_paths():
+            return False
+        if not isinstance(version, str) or not re.fullmatch(r'\d{1,5}(\.\d{1,5}){0,3}', version):
+            return False
+        link = {'browser': browser, 'version': version, 'is_new': data.get('is_new') is True}
+        self._extension_links[browser] = link
+        if self._window:
+            message = json.dumps({**link, 'latest': self.bundled_extension_version()})
+            self._window.evaluate_js(f'window.onExtensionHello && window.onExtensionHello({message});')
+        return True
+
+    def get_extension_setup(self):
+        """Lo que necesita el asistente: navegadores instalados, versión incluida y extensiones vistas."""
+        browsers = []
+        for key, paths in self._get_known_browser_paths().items():
+            exe = next((p for p in paths if os.path.isfile(p)), None)
+            if exe:
+                browsers.append({'key': key, 'icon': self._read_program_icon(exe)})
+        return {
+            'browsers': browsers,
+            'latest': self.bundled_extension_version(),
+            'links': list(self._extension_links.values()),
+        }
+
+    @staticmethod
+    def _read_program_icon(exe):
+        """Icono del programa como PNG incrustado, o vacío si Windows no lo da."""
+        if sys.platform != 'win32':
+            return ''
+        try:
+            import base64
+            import clr
+            clr.AddReference('System.Drawing')
+            from System.Drawing import Icon
+            from System.Drawing.Imaging import ImageFormat
+            from System.IO import MemoryStream
+            stream = MemoryStream()
+            Icon.ExtractAssociatedIcon(exe).ToBitmap().Save(stream, ImageFormat.Png)
+            return 'data:image/png;base64,' + base64.b64encode(bytes(stream.ToArray())).decode('ascii')
+        except Exception:
+            return ''
+
     def open_extension_folder(self):
         try:
-            if getattr(sys, 'frozen', False):
-                exe_dir = os.path.dirname(sys.executable)
-                candidates = [
-                    os.path.join(exe_dir, 'extension'),
-                    os.path.join(exe_dir, '_internal', 'extension'),
-                    os.path.join(getattr(sys, '_MEIPASS', exe_dir), 'extension')
-                ]
-                ext_path = next((p for p in candidates if os.path.exists(p)), candidates[0])
-                base_dir = exe_dir
-            else:
-                base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
-                ext_path = os.path.join(base_dir, 'extension')
+            ext_path = self._extension_path()
+            base_dir = os.path.dirname(ext_path)
 
             if os.path.exists(ext_path):
                 subprocess.Popen(['explorer', f'/select,{os.path.normpath(ext_path)}'])
@@ -1739,6 +1426,63 @@ class AurionBridge:
         """Devuelve el historial SQLite y las estadísticas globales."""
         return self.db.get_history(mode_filter, search_query)
 
+    # ---------------------------------------------------------------- descubrir y calendario
+    @staticmethod
+    def _clean_titles(titles):
+        return [title for title in (titles if isinstance(titles, list) else []) if isinstance(title, str) and 0 < len(title) <= 200][:60]
+
+    def get_discover(self, titles):
+        """Animes que no se tienen: según los de la carpeta y los más seguidos ahora. None si AniList no responde."""
+        try:
+            return self._discover.suggestions(self._clean_titles(titles), self._hidden_anime())
+        except Exception as exc:
+            print(f"[Descubrir] {type(exc).__name__}: {exc}")
+            return None
+
+    def get_calendar_month(self, year, month, titles):
+        if not (type(year) is int and type(month) is int and 1960 <= year <= 2100 and 1 <= month <= 12):
+            return None
+        try:
+            return self._discover.month(year, month, self._clean_titles(titles))
+        except Exception as exc:
+            print(f"[Calendario] {type(exc).__name__}: {exc}")
+            return None
+
+    def get_calendar_day(self, day, titles):
+        try:
+            return self._discover.day(date.fromisoformat(day), self._clean_titles(titles))
+        except Exception as exc:
+            print(f"[Calendario] {type(exc).__name__}: {exc}")
+            return None
+
+    def _hidden_anime(self):
+        hidden = self.config.get("discover_hidden")
+        return [item for item in hidden if type(item) is int] if isinstance(hidden, list) else []
+
+    def hide_suggestion(self, anime_id, is_hidden=True):
+        """«No me interesa»: deja de proponer un anime, o lo recupera."""
+        if type(anime_id) is not int:
+            return False
+        hidden = [item for item in self._hidden_anime() if item != anime_id]
+        return self.save_config({"discover_hidden": (hidden + [anime_id] if is_hidden else hidden)[-500:]})
+
+    def get_anime_library(self, folder=""):
+        """Episodios que hay ahora mismo en la carpeta de anime, los haya bajado Aurion o no."""
+        folder = folder.strip() if isinstance(folder, str) and len(folder) <= 32767 else ""
+        default = self.downloader._get_fallback_default_dir()
+        library = scan_library(folder or default, self.db.get_known_resolutions())
+        # La carpeta de fábrica se crea con la primera descarga: que aún no exista no es un fallo
+        library["untouched"] = not library["available"] and (
+            os.path.normcase(os.path.normpath(folder or default)) == os.path.normcase(os.path.normpath(default))
+        )
+        return library
+
+    def read_video_quality(self, file_path):
+        """Calidad real de un vídeo del disco, o "" si no se puede leer."""
+        if not isinstance(file_path, str) or os.path.splitext(file_path)[1].lower() not in VIDEO_EXTENSIONS:
+            return ""
+        return self.downloader._read_file_resolution(file_path) or ""
+
     def delete_history_item(self, item_id):
         return self.db.delete_entry(item_id)
 
@@ -1778,7 +1522,7 @@ class AurionBridge:
         )
         clean_title = sanitize_path_component(title or video_id, video_id, 100)
         out_path = os.path.abspath(
-            os.path.join(target_dir, f"{clean_title} [Portada 4K].jpg")
+            os.path.join(target_dir, f"{clean_title} - portada.jpg")
         )
         try:
             os.makedirs(target_dir, exist_ok=True)
@@ -1816,8 +1560,7 @@ class AurionBridge:
                         output.flush()
                         os.fsync(output.fileno())
                     os.replace(temp_path, out_path)
-                    os.startfile(base_dir)
-                    return True
+                    return {"path": out_path, "width": image.width, "height": image.height}
                 except (OSError, ValueError, urllib.error.URLError):
                     try:
                         if os.path.exists(temp_path):

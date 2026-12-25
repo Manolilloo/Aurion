@@ -1,181 +1,179 @@
 <div align="center">
 
-  <img src="assets/icon.png" alt="Aurion Logo" width="128" height="128" style="border-radius: 28px; box-shadow: 0 10px 30px rgba(0,0,0,0.5);" />
+<img src="docs/media/cabecera.svg" alt="Aurion. Tu anime y tu YouTube, guardados en tu PC." width="100%">
 
-  # AURION
-  
-  ### *Bájate tu anime, pelis y música sin anuncios, sin rollos y a toda mecha.*
+<br><br>
 
-  [![Release](https://img.shields.io/github/v/release/Manolilloo/Aurion?color=ffd60a&style=for-the-badge&logo=github)](https://github.com/Manolilloo/Aurion/releases/latest)
-  [![Platform](https://img.shields.io/badge/Platform-Windows%2010%20%7C%2011-00f5d4?style=for-the-badge&logo=windows)](https://github.com/Manolilloo/Aurion)
-  [![License](https://img.shields.io/badge/License-MIT-bf5af2?style=for-the-badge)](LICENSE.txt)
-  [![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
+**Aurion es una app de escritorio para Windows que descarga anime y vídeos de YouTube.**<br>
+Eliges, se guarda ordenado en tu carpeta y lo ves cuando quieras, sin conexión y sin anuncios.
 
-  <p align="center">
-    <b>Aurion</b> es una aplicación de escritorio pensada para olvidarte de páginas llenas de publicidad, acortadores infernales y reproductores que no cargan. Todo en una interfaz oscura, limpia y fluida (hasta 165 Hz), con fondos que cambian según lo que estés viendo y un motor que exprime tu conexión al 100%.
-  </p>
+<br>
 
-  [Descargar Instalador (.exe)](https://github.com/Manolilloo/Aurion/releases/latest) • [Poner la extensión](#-la-extensión-del-navegador) • [Qué hace la app](#-qué-puedes-hacer-con-aurion)
+<a href="https://github.com/Manolilloo/Aurion/releases/latest"><img src="docs/media/descargar.svg" alt="Descargar para Windows" height="60"></a>
+
+[La extensión](#la-extensión) &nbsp;·&nbsp; [Instalar](#instalar) &nbsp;·&nbsp; [Tus datos](#tus-datos) &nbsp;·&nbsp; [Para desarrolladores](#para-desarrolladores)
 
 </div>
 
----
+<br>
 
-## 📸 Un vistazo rápido
+<h3 id="anime"><img src="docs/media/titulo-anime.svg" alt="Anime. Cada serie es un tomo. Elígelo y toda la app cambia con él." width="100%"></h3>
 
-<div align="center">
+<p><img src="docs/media/anime.webp" alt="Se busca «frieren», se elige la primera temporada, la app pasa del granate al azul y entra el vinilo con su opening" width="100%"></p>
 
-### 🍙 Nuevo Diseño Sección Anime/Cine
-<img src="assets/screenshots/01_anime_cine.png" alt="Aurion Anime y Cine" width="100%" style="border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.5);" />
+Buscas una serie y sus temporadas salen en fila, de la primera a la última. Al elegir una, la app toma los colores de su portada y suena su opening en el vinilo.
 
-<br><br>
+- **Tomo.** Ábrelo, elige en qué web ver los episodios y ve mandándolos a la cola.
+- **Estantería.** Enseña los episodios que hay de verdad en tu carpeta, no una lista aparte.
+- **Archivos en su sitio.** Cada episodio va a la carpeta de su serie y su temporada, aunque mezcles enlaces de varias.
+- **MKV o MP4.** El MKV puede llevar varios audios y subtítulos.
 
-### 🔴 Sección YouTube con Nuevas Funciones
-<img src="assets/screenshots/02_youtube_features.png" alt="Aurion YouTube Funciones" width="100%" style="border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.5);" />
+<br>
 
-<br><br>
+<p><img src="docs/media/descubrir.webp" alt="Descubrir: viñetas inclinadas de manga que pasan de una serie a otra y cambian el color de toda la pantalla" width="100%"></p>
 
-### 🌌 Nuevas Listas de YT y Vista de Canal
-<img src="assets/screenshots/03_youtube_channel_playlists.png" alt="Aurion YouTube Listas y Canal" width="100%" style="border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.5);" />
+**Descubrir** te propone series que no tienes a partir de las que ya hay en tu carpeta, y te dice por qué.
 
-<br><br>
+<br>
 
-### ⚙️ Nuevos Ajustes Dentro de la App
-<img src="assets/screenshots/04_settings_panel.png" alt="Aurion Ajustes" width="100%" style="border-radius: 12px; box-shadow: 0 8px 24px rgba(0,0,0,0.5);" />
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/media/temporadas.webp" alt="Temporadas de Frieren colocadas como tomos en una balda, con sus ONA debajo"><br><br><b>Temporadas.</b> Todas las entregas de una serie en una balda y en orden, con sus películas y OVA.</td>
+<td width="50%" valign="top"><img src="docs/media/estrenos.webp" alt="Calendario de diciembre de 2026 con los estrenos de cada día"><br><br><b>Estrenos.</b> Un calendario con lo que sale cada día. Lo que ya sigues va marcado.</td>
+</tr>
+</table>
 
-</div>
+<br>
 
-<p align="right"><a href="#-aurion">▲ Volver arriba</a></p>
+<h3 id="youtube"><img src="docs/media/titulo-youtube.svg" alt="YouTube. Todo pasa en una sola línea." width="100%"></h3>
 
----
+<p><img src="docs/media/youtube.webp" alt="Se escribe «blender spring» sobre la línea, salen los vídeos y al abrir uno su color inunda toda la pantalla" width="100%"></p>
 
-## ⚡ ¿Qué puedes hacer con Aurion?
+Escribes sobre la línea para buscar o pegar un enlace. La coges por las puntas para quedarte con un trozo. Y se llena mientras descarga.
 
-### 🍙 Modo Anime
-* **Temporadas enteras de un tirón:** Detecta los capítulos y te permite bajarte la temporada completa organizada en su carpeta con un solo clic.
-* **Información y póster oficial:** Saca la carátula en máxima calidad (`folder.jpg`) y los metadatos directamente para que tu biblioteca quede de diez.
-* **Control de lo que descargas:** Puedes elegir si quieres solo la temporada actual o todo del tirón, el formato de salida (.mkv o .mp4) y ver el peso antes de lanzarlo.
+- **De 144p a 8K.** Solo aparecen las calidades que tiene ese vídeo, con lo que va a ocupar cada una.
+- **Recorte exacto.** Baja el trozo que elijas, no el vídeo entero.
+- **Solo el audio.** MP3 a 320 kbps con su portada.
+- **Listas y canales.** En una lista, cada vídeo es un tramo de la línea que puedes quitar. Los canales tienen filtro por título.
 
-### 🎬 Modo Cine
-* Busca películas al vuelo con sus portadas y datos organizados.
-* Nada de reproductores lentos: descarga directa a tu disco duro para verla cuando y donde quieras.
+<br>
 
-### 🔴 Modo YouTube
-* **Vídeos o Playlists completas:** Pega el enlace de un vídeo o de una lista entera y elige qué pistas quieres bajar.
-* **Tú decides la calidad:** Desde 144p hasta 4K en vídeo, o solo el audio extraído en MP3 limpio a 320 kbps.
-* **Explorador de canales:** Entra directamente al perfil del canal con su banner, foto y lista de vídeos recientes.
-* **Sin bloqueos de interfaz:** Barra de arrastre intuitiva para la calidad, porcentaje en tiempo real y botón de cancelar reactivo por si te equivocas.
+## La extensión
 
----
+<p><img src="docs/media/extension.webp" alt="Barra de Aurion con el título del episodio, la calidad, el tamaño y el botón Enviar a Aurion" width="100%"></p>
 
-## 🎨 Una interfaz que entra por los ojos
+Le das al play a un episodio en el navegador y esta barra sale justo debajo del vídeo. Un clic y el episodio entra en la cola de Aurion con su título, su calidad y su tamaño.
 
-* **Estilo Liquid Glass y bordes redondeados:** Olvídate de ventanas sosas de Windows. Aurion tiene su propio diseño frameless con desenfoques modernos y esquinas estilo squircle.
-* **Carátula Giratoria Ambiental (Spinning Cover):** El fondo extrae los colores del póster y rota suavemente en bucle. Al maximizar la ventana se expande ocupando todo el monitor sin marcos negros.
-* **Modo Ahorro de Gráfica:** Si estás jugando o no quieres que la GPU gaste recursos, puedes apagar los efectos pesados desde Ajustes en un segundo.
-* **Actualizaciones automáticas:** La propia app te avisa con un puntito brillante cuando hay una versión nueva lista en GitHub.
+Funciona en Chrome, Brave, Edge y otros navegadores basados en Chromium. Aurion te guía para ponerla:
 
----
+1. Pulsa el botón de la **pieza de puzle**, arriba a la derecha, y elige tu navegador.
+2. Aurion lo abre y copia la dirección de su página de extensiones. Pégala con `Ctrl + V` y pulsa `Enter`.
+3. Activa el **modo de desarrollador**.
+4. Arrastra la carpeta desde la tarjeta de Aurion hasta esa página.
 
-## 🧩 La Extensión del Navegador
+Aurion te avisa en cuanto se conecta. Cuando una actualización trae una extensión nueva, se recarga sola.
 
-Para que no tengas que andar copiando enlaces a mano, Aurion incluye una extensión ultraligera para navegadores basados en Chromium (Brave, Chrome, Edge, Opera, etc.):
+<br>
 
-1. Abre Aurion y pulsa en el botón con forma de **pieza de puzle (🧩)** arriba a la derecha.
-2. Abre tu navegador y ve a la sección de extensiones (`brave://extensions` o `chrome://extensions`).
-3. Activa la casilla de **Modo Desarrollador**.
-4. Pulsa en *«Abrir carpeta en Windows»* dentro del asistente de Aurion y **arrastra la carpeta `extension`** a la ventana del navegador.
-5. ¡Listo! Cuando le des al play a un capítulo en tus páginas habituales, la extensión lo detecta y se lo manda a Aurion al instante.
+## Instalar
 
----
+1. Descarga **`AurionSetup.exe`** de la [última versión](https://github.com/Manolilloo/Aurion/releases/latest).
+2. Ábrelo y sigue los pasos. No pide permisos de administrador.
 
-## 🚀 Cómo instalarlo
+El instalador no está firmado, así que Windows puede enseñar un aviso de SmartScreen la primera vez.
 
-### La forma fácil (Para usar la app)
-1. Vete a la sección de [Releases de GitHub](https://github.com/Manolilloo/Aurion/releases/latest).
-2. Bájate el archivo **`AurionSetup.exe`**.
-3. Dale a siguiente, se instalará en tu equipo con su acceso directo e icono redondeado y a correr.
+A partir de la 2.0, Aurion se actualiza sola: descarga solo los archivos que cambian, comprueba que han llegado bien y te avisa antes de reiniciarse.
 
----
+<br>
 
-### Si eres dev y quieres tocar el código
+## Tus datos
 
-Si quieres clonar el proyecto, trastear con él o ejecutarlo en local:
+Aurion no tiene cuentas ni envía estadísticas. Tus preferencias y tu historial están en tu PC, en `%LOCALAPPDATA%\Aurion`.
 
-```bash
-# 1. Clona el repo
+- **Lo que detecta la extensión** solo se lo manda a Aurion, dentro de tu propio ordenador.
+- **Aurion consulta** AniList y AnimeThemes para las fichas y los openings, YouTube para los vídeos y GitHub para las actualizaciones. Para recomendarte series, busca en AniList los títulos que tienes en tu carpeta.
+- **La sesión de YouTube es opcional** y viene apagada. Si la activas, se guarda cifrada con tu usuario de Windows.
+- **Al desinstalar** se borra esa sesión y se conservan las preferencias y el historial. Para quitarlo todo, borra también la carpeta.
+
+<br>
+
+## Para desarrolladores
+
+Aurion está hecha con Python, [pywebview](https://pywebview.flowrl.com/) y HTML, CSS y JavaScript sin frameworks. Las animaciones usan [GSAP](https://gsap.com/).
+
+```powershell
 git clone https://github.com/Manolilloo/Aurion.git
 cd Aurion
-
-# 2. Instala las librerías necesarias
 pip install -r requirements.txt
-
-# 3. Pon los binarios del motor
-# Aurion necesita 'ffmpeg.exe' y 'aria2c.exe' para procesar los vídeos y descargar en paralelo.
-# Descárgalos y colócalos dentro de la carpeta: bin/
-
-# 4. Lanza la app
 python main.py
 ```
 
-## Motor de descargas adaptativo
+Necesitas Python 3.12 y [Git LFS](https://git-lfs.com/), que es como viene `ffmpeg.exe` en la carpeta `bin/`.
 
-El motor elige el método según el tipo de transmisión:
+<details>
+<summary><b>Cómo descarga</b></summary>
 
-- HLS (`.m3u8`), DASH (`.mpd`) y YouTube usan los descargadores nativos de yt-dlp.
-- Los archivos HTTP directos pueden usar aria2 para dividir la descarga en conexiones.
-- Un coordinador global limita a 32 las peticiones de fragmentos activas entre todas las descargas. El reparto es dinámico: cuando una tarea empieza o termina, las demás pueden ganar o liberar capacidad sin reiniciar la transferencia.
-- La primera tanda de tareas se sincroniza para que una descarga no acapare el presupuesto antes de que arranquen las demás.
-- aria2 calcula sus conexiones según las tareas activas y mantiene los límites específicos de MP4Upload y servidores sensibles a conexiones.
-- Si HLS o DASH falla por errores temporales de red o fragmentos, Aurion reintenta con menos fragmentos simultáneos antes de abandonar.
+<br>
 
-La extensión también lee metadatos de manifiestos HLS y DASH para estimar resolución y tamaño cuando el servidor facilita esa información.
+El motor elige el método según el tipo de vídeo:
 
-### Benchmark del coordinador
+- HLS (`.m3u8`), DASH (`.mpd`) y YouTube usan los descargadores de yt-dlp.
+- Los archivos directos se dividen en varias conexiones, con los límites que aguanta cada servidor.
+- Entre todas las descargas hay como mucho 32 peticiones de fragmentos a la vez. Cuando una termina, las demás aprovechan su hueco sin reiniciarse.
+- Si HLS o DASH falla por un corte de red, reintenta con menos fragmentos a la vez antes de rendirse.
 
-Desde la raíz del repositorio se puede comparar el reparto fijo con el dinámico:
+Para comparar el reparto fijo con el dinámico, con peticiones simuladas:
 
-```bash
+```powershell
 python -m benchmarks.benchmark_transfer_budget
 ```
 
-El benchmark usa peticiones simuladas con latencia fija y tamaños de lote distintos. Sirve para comparar el planificador y comprobar el límite global, pero no mide la velocidad de internet, de un CDN ni de descargas reales.
+Mide el planificador, no la velocidad de tu conexión.
 
-### Diagnóstico de descargas
+</details>
 
-En Ajustes, pulsa **Diagnóstico de descargas → Abrir registro**. Aurion guarda eventos de inicio, finalización, cancelación y error en:
+<details>
+<summary><b>Pruebas</b></summary>
 
-```text
-%LOCALAPPDATA%\\Aurion\\logs\\download_diagnostics.jsonl
-```
-
-El registro incluye protocolo, host, perfil elegido, conexiones, pico real de peticiones de fragmentos activas en el lote, tamaño, duración y velocidad media efectiva. No almacena URLs completas, parámetros de sesión, cookies ni rutas de archivos. El archivo rota al superar aproximadamente 1 MB y conserva una copia anterior.
-
-## Datos de usuario y mantenimiento
-
-En Windows, Aurion guarda los datos persistentes fuera de la carpeta de instalación, en:
-
-```text
-%LOCALAPPDATA%\Aurion
-```
-
-Los archivos principales son:
-
-- `config.json`: preferencias y configuración.
-- `aurion_history.db`: historial de descargas.
-- `.yt_session.dpapi`: sesión de YouTube cifrada con DPAPI cuando la sincronización está activada.
-
-Al iniciar una versión con esta estructura por primera vez, Aurion migra `config.json` y `aurion_history.db` desde la carpeta antigua si todavía no existe una copia en AppData. La migración no sobrescribe datos que ya estén allí.
-
-Al desinstalar, se elimina el archivo de sesión cifrado, pero se conservan las preferencias y el historial. Para borrar también esos datos, elimina manualmente la carpeta `%LOCALAPPDATA%\Aurion`.
-
-### Pruebas de desarrollo
-
-Desde la raíz del proyecto:
+<br>
 
 ```powershell
-python -m unittest discover -s tests -v
-node --test tests/test_extension_response_limits.js tests/test_extension_manifest_parser.js
+python -m unittest discover -s tests
+node --test "tests/*.js"
 ```
 
-El workflow de GitHub Actions comprueba también la sintaxis de JavaScript y Python y valida los metadatos de empaquetado. La compilación del ejecutable y del instalador debe probarse por separado en Windows.
+</details>
+
+<details>
+<summary><b>Registro de descargas</b></summary>
+
+<br>
+
+En **Ajustes → Diagnóstico de descargas → Abrir registro**, o en:
+
+```text
+%LOCALAPPDATA%\Aurion\logs\download_diagnostics.jsonl
+```
+
+Guarda protocolo, servidor, conexiones, tamaño, duración y velocidad media. No guarda direcciones completas, cookies ni rutas de tus archivos. Al pasar de 1 MB empieza uno nuevo y conserva el anterior.
+
+</details>
+
+<br>
+
+## Uso responsable
+
+Aurion no aloja ni distribuye vídeos: descarga lo que tú abres. Úsala con contenido tuyo, libre o que tengas permiso para guardar, y respeta las condiciones de cada web y las leyes de tu país. Si una serie te gusta, apóyala por sus canales oficiales.
+
+Aurion no tiene relación con YouTube ni con los estudios o las obras que aparecen en las imágenes. Sus portadas y marcas pertenecen a sus dueños.
+
+## Créditos
+
+- **Datos de anime:** [AniList](https://anilist.co/). **Openings:** [AnimeThemes](https://animethemes.moe/).
+- **Descarga y vídeo:** [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.org/) y [aria2](https://aria2.github.io/).
+- **Letras:** Dela Gothic One, Zen Kaku Gothic New, Anybody y Onest, con licencia OFL.
+- **Vídeos de muestra de YouTube:** cortos abiertos de [Blender Studio](https://studio.blender.org/).
+
+El código de Aurion tiene [licencia MIT](LICENSE.txt).
+
+<p><img src="docs/media/cierre.svg" alt="" width="100%"></p>
