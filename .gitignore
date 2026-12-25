@@ -1,30 +1,22 @@
-# Salidas de compilación y empaquetado (pesadas)
+# Compilación y empaquetado
 build/
 dist/
-
-# Binarios de gran tamaño (ffmpeg pesa 220MB, no debe ir en git)
-bin/
+Output/
 *.exe
+!bin/*.exe
+
+# Datos de quien ejecuta Aurion desde el código
+config.json
+aurion_history.db
 
 # Temporales de Python y editores
 __pycache__/
 *.py[cod]
-*.spec
 .vscode/
 .idea/
 
-# Ignorar instalador y script de Inno Setup para no contaminar lenguajes en GitHub
-*.iss
-Output/
-
-# Archivos temporales de iconos y fotos
+# Pruebas de imagen y scripts antiguos de iconos
 foto_nueva.*
 generar_icono_redondo.py
 make_icons.py
-*.ico
-
-# Si tampoco quieres que se suba el script del instalador:
-installer.iss
-
-# Scripts auxiliares de edición de imágenes
 merge_diagonal.py

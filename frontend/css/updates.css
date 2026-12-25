@@ -1,0 +1,67 @@
+/* =========================================================
+   AURION // ACTUALIZACIONES
+   Los colores salen de guide.css. Tras un reinicio, --up-* trae los que había antes,
+   para que el telón sea el mismo a los dos lados.
+   ========================================================= */
+.up { --up-p: var(--up-paper, var(--g-paper)); --up-i: var(--up-ink, var(--g-ink)); --up-s: var(--up-seal, var(--g-seal)); }
+.up[hidden], .up [hidden], .up-chip[hidden] { display: none !important; }
+.up-btn { min-height: 46px; padding: 0 20px; border-radius: 14px; font-weight: 700 !important; font-size: 16px !important; color: var(--up-i) !important; transition: transform .16s var(--g-out), background-color .16s ease; }
+.up-btn:hover { background: color-mix(in oklab, var(--up-i) 12%, transparent) !important; }
+.up-btn:active { transform: translateY(2px); }
+.up-btn-solid, .up-btn-solid:hover { background: var(--up-s) !important; color: var(--up-p) !important; }
+.up-btn-solid:hover { filter: brightness(1.15); }
+.up-btn:focus-visible { outline-color: var(--up-i) !important; }
+
+.up * { font-family: inherit; } /* utopia.css fija la letra en todos los elementos */
+:is(.up-number, .up-say h2, .up-group h3, .up-toast h3, .up-toast-tab) { font-family: var(--g-display) !important; }
+
+/* ---------- Botón de la barra: un aro que se llena y un punto cuando está lista ---------- */
+.up-chip { display: grid !important; place-items: center; padding: 0 !important; position: relative; animation: none !important; }
+.up-chip svg { width: 100% !important; height: 100% !important; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.up-chip .up-chip-track { opacity: .2; }
+.up-chip .up-chip-fill { stroke-dasharray: var(--done, 0) 100; rotate: -90deg; transform-origin: 50% 50%; transition: stroke-dasharray .25s linear; }
+.up-chip:not([data-phase="downloading"]) circle { display: none; }
+.up-chip[data-phase="ready"]::after { content: ""; position: absolute; top: -1px; right: -1px; width: 11px; height: 11px; border-radius: 50%; background: var(--an-paper, #ece7dc); box-shadow: 0 0 0 2.5px var(--an-room, #101115); }
+
+/* ---------- Aviso ---------- */
+.up-toast { position: fixed; z-index: 9000; right: 24px; bottom: 24px; width: min(400px, 100vw - 48px); padding: 26px 22px 20px; border-radius: 24px; background: var(--up-p); color: var(--up-i); box-shadow: inset 0 1.5px 0 oklch(1 0 0 / .7), 0 6px 0 var(--g-paper-edge), 0 26px 44px -10px oklch(0 0 0 / .75); transition: opacity .2s ease, translate .5s var(--g-out), display .3s allow-discrete; }
+@starting-style { .up-toast { opacity: 0; translate: 0 40px; } }
+.up-toast-tab { position: absolute; left: 22px; top: -13px; padding: 5px 13px 6px; border-radius: 10px; background: var(--up-s); color: var(--up-p); font: 400 16px/1.1 var(--g-display); }
+.up-toast h3 { font: 400 22px/1.2 var(--g-display); text-wrap: balance; }
+.up-toast p { margin-top: 6px; font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; }
+.up-toast-bar { height: 8px; margin-top: 14px; overflow: hidden; border-radius: 4px; background: var(--g-paper-fill); }
+.up-toast-bar i { display: block; height: 100%; border-radius: 4px; background: var(--up-s); transform: scaleX(var(--left, 1)); transform-origin: 0 50%; transition: transform .25s linear; }
+.up-toast footer { display: flex; justify-content: flex-end; gap: 6px; margin-top: 16px; }
+
+/* ---------- Telón y novedades: la misma hoja ---------- */
+.up-edition { position: fixed; inset: 0; z-index: 10000002; display: grid; grid-template-columns: 42% minmax(0, 1fr); overflow: hidden; background: var(--up-p); color: var(--up-i); }
+.up-edition::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle, color-mix(in oklab, var(--up-i) 26%, transparent) 32%, transparent 36%) 0 0 / 9px 9px; -webkit-mask: linear-gradient(28deg, #000, transparent 46%); mask: linear-gradient(28deg, #000, transparent 46%); }
+.up-face { position: relative; z-index: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 26px; padding: 40px 70px 40px 52px; }
+.up-mark { width: max-content; transform-origin: 0 50%; }
+.up-kicker { font-weight: 700; font-size: 19px; }
+.up-number { display: flex; font: 400 clamp(84px, 10.4vw, 190px)/1 var(--g-display); letter-spacing: -.03em; }
+.up-wheel { display: block; height: 1.12em; clip-path: inset(0 -.3em); } /* solo recorta por arriba y por abajo */
+.up-wheel span { display: block; width: max-content; height: 1.12em; line-height: 1.12; }
+.up-number > b { font-weight: 400; line-height: 1.12; }
+.up-say h2 { max-width: 15em; font: 400 clamp(22px, 2.1vw, 34px)/1.25 var(--g-display); text-wrap: balance; }
+.up-say .up-btn { margin-top: 24px; min-width: 150px; min-height: 52px; font-size: 18px !important; }
+.up-list { position: relative; min-width: 0; padding: 44px 44px 44px 92px; display: flex; flex-direction: column; justify-content: safe center; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--up-p) 45%, transparent) transparent; outline: none !important; background: var(--up-s); color: var(--up-p); clip-path: polygon(58px 0, 100% 0, 100% 100%, 0 100%); }
+.up-group { display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 0 20px; padding: 22px 0; }
+.up-group + .up-group { border-top: 3px solid color-mix(in oklab, var(--up-p) 26%, transparent); }
+.up-group h3 { font: 400 23px/1.2 var(--g-display); }
+.up-group ul { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 28px; margin: 0; padding: 3px 0 0; list-style: none; }
+.up-group b { display: block; font-size: 17px; line-height: 1.3; }
+.up-group span { display: block; margin-top: 2px; font-weight: 500; font-size: 15px; line-height: 1.42; color: color-mix(in oklab, var(--up-p) 84%, var(--up-s)); text-wrap: pretty; }
+/* Telón: solo el número, en el centro. El resto entra al abrirse */
+.up-edition.is-curtain :is(.up-say, .up-list) { visibility: hidden; }
+@media (min-height: 1000px) { .up-group { padding: 32px 0; } .up-group ul { gap: 24px 34px; } .up-group b { font-size: 20px; } .up-group span { font-size: 17.5px; } .up-group h3 { font-size: 25px; } }
+
+@media (max-width: 1080px), (max-aspect-ratio: 1/1) {
+  .up-edition { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+  .up-face { flex-flow: row wrap; align-items: end; justify-content: space-between; padding: 34px 40px 26px; }
+  .up-say h2 { font-size: 21px; }
+  .up-say .up-btn { margin-top: 14px; min-height: 46px; }
+  .up-number { font-size: clamp(76px, 13vw, 170px); }
+  .up-list { padding: 62px 40px 34px; clip-path: polygon(0 40px, 100% 0, 100% 100%, 0 100%); }
+}
+@media (prefers-reduced-motion: reduce) { .up-toast, .up-btn { transition: none; } }

@@ -1,9 +1,14 @@
 import os
 import sqlite3
+
+from .paths import get_app_data_file
 import threading
+from contextlib import closing
 from datetime import datetime
 
-DB_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "aurion_history.db")
+_PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_LEGACY_DB_FILE = os.path.join(_PROJECT_ROOT, "aurion_history.db")
+DB_FILE = get_app_data_file("aurion_history.db", legacy_path=_LEGACY_DB_FILE)
 
 
 class AurionDatabase:
@@ -11,24 +16,26 @@ class AurionDatabase:
 
     def __init__(self):
         self.db_path = DB_FILE
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
         self._init_db()
 
     def _get_conn(self):
-        conn = sqlite3.connect(self.db_path, check_same_thread=False)
+        conn = sqlite3.connect(self.db_path, timeout=15, check_same_thread=False)
         conn.row_factory = sqlite3.Row
+        conn.execute("PRAGMA busy_timeout = 15000")
+        conn.execute("PRAGMA foreign_keys = ON")
         return conn
 
     def _init_db(self):
         with self._lock:
             try:
-                with self._get_conn() as conn:
+                with closing(self._get_conn()) as conn, conn:
                     conn.execute("""
                         CREATE TABLE IF NOT EXISTS download_history (
                             id INTEGER PRIMARY KEY AUTOINCREMENT,
                             title TEXT NOT NULL,
                             mode TEXT NOT NULL,
-                            resolution TEXT DEFAULT '1080p',
+                            resolution TEXT DEFAULT '',
                             size_bytes INTEGER DEFAULT 0,
                             file_path TEXT NOT NULL,
                             source_url TEXT DEFAULT '',
@@ -37,6 +44,7 @@ class AurionDatabase:
                     """)
                     conn.execute("CREATE INDEX IF NOT EXISTS idx_mode ON download_history(mode)")
                     conn.execute("CREATE INDEX IF NOT EXISTS idx_created ON download_history(created_at DESC)")
+                    conn.execute("PRAGMA journal_mode = WAL")
                     conn.commit()
             except Exception as e:
                 print(f"[Database] Error inicializando SQLite: {e}")
@@ -46,14 +54,14 @@ class AurionDatabase:
         with self._lock:
             try:
                 now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
-                with self._get_conn() as conn:
+                with closing(self._get_conn()) as conn, conn:
                     conn.execute("""
                         INSERT INTO download_history (title, mode, resolution, size_bytes, file_path, source_url, created_at)
                         VALUES (?, ?, ?, ?, ?, ?, ?)
                     """, (
                         str(title or "Archivo"),
                         str(mode or "anime").lower(),
-                        str(resolution or "1080p"),
+                        str(resolution or ""),
                         int(size_bytes or 0),
                         str(file_path or ""),
                         str(source_url or ""),
@@ -69,17 +77,25 @@ class AurionDatabase:
         """Obtiene el historial filtrado y las estadísticas globales agregadas."""
         with self._lock:
             try:
-                with self._get_conn() as conn:
+                try:
+                    limit = max(1, min(int(limit), 1000))
+                except (TypeError, ValueError):
+                    limit = 150
+                search_query = str(search_query or "").strip()[:200]
+                mode_filter = str(mode_filter or "all").lower()
+                if mode_filter not in {"all", "anime", "movie", "youtube"}:
+                    mode_filter = "all"
+                with closing(self._get_conn()) as conn, conn:
                     query = "SELECT * FROM download_history WHERE 1=1"
                     params = []
 
-                    if mode_filter and mode_filter != "all":
+                    if mode_filter != "all":
                         query += " AND mode = ?"
-                        params.append(mode_filter.lower())
+                        params.append(mode_filter)
 
-                    if search_query and search_query.strip():
+                    if search_query:
                         query += " AND title LIKE ?"
-                        params.append(f"%{search_query.strip()}%")
+                        params.append(f"%{search_query}%")
 
                     query += " ORDER BY id DESC LIMIT ?"
                     params.append(int(limit))
@@ -95,6 +111,7 @@ class AurionDatabase:
                             "resolution": r["resolution"],
                             "size_bytes": r["size_bytes"],
                             "file_path": f_path,
+                            "source_url": r["source_url"] or "",
                             "file_exists": bool(f_path and os.path.exists(f_path)),
                             "created_at": r["created_at"]
                         })
@@ -123,20 +140,33 @@ class AurionDatabase:
                 print(f"[Database] Error consultando historial: {e}")
                 return {"items": [], "stats": {"total_count": 0, "total_bytes": 0, "anime_count": 0, "movie_count": 0, "yt_count": 0}}
 
+    def get_known_resolutions(self):
+        """Calidad anotada de cada descarga, por (ruta, tamaño) del archivo."""
+        with self._lock:
+            try:
+                with closing(self._get_conn()) as conn, conn:
+                    rows = conn.execute(
+                        "SELECT file_path, size_bytes, resolution FROM download_history WHERE resolution != '' ORDER BY id"
+                    ).fetchall()
+                return {(os.path.normcase(r["file_path"]), r["size_bytes"]): r["resolution"] for r in rows}
+            except Exception as e:
+                print(f"[Database] Error leyendo calidades: {e}")
+                return {}
+
     def delete_entry(self, entry_id: int):
         with self._lock:
             try:
-                with self._get_conn() as conn:
-                    conn.execute("DELETE FROM download_history WHERE id = ?", (int(entry_id),))
+                with closing(self._get_conn()) as conn, conn:
+                    cursor = conn.execute("DELETE FROM download_history WHERE id = ?", (int(entry_id),))
                     conn.commit()
-                return True
+                return cursor.rowcount > 0
             except Exception:
                 return False
 
     def clear_all(self):
         with self._lock:
             try:
-                with self._get_conn() as conn:
+                with closing(self._get_conn()) as conn, conn:
                     conn.execute("DELETE FROM download_history")
                     conn.commit()
                 return True
