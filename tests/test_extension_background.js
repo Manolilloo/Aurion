@@ -12,7 +12,7 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 // Los objetos creados dentro de vm tienen otro prototipo: se comparan como datos.
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
-function startBackground({ session = {}, local = {}, version = null, codeVersion = version, agent = "", brands = [], cookies = [], syncCookies = false, onFetch,
+function startBackground({ session = {}, local = {}, version = null, codeVersion = version, agent = "", brands = [], cookies = [], syncCookies = false, onFetch, onNative,
   tabs = [{ id: 1, url: "https://portal.example/ver/demo-1" }], customHosts = ["portal.example"] } = {}) {
   const listeners = {};
   const filters = {};
@@ -27,6 +27,7 @@ function startBackground({ session = {}, local = {}, version = null, codeVersion
   const rules = new Map();
   const sent = [];
   const reloads = { count: 0 };
+  const natives = [];
   const fetches = [];
   // Documentos de la página: true si se ven, false si están ocultos. Los que faltan ya no existen.
   const documents = new Map([["doc-1", true]]);
@@ -35,7 +36,13 @@ function startBackground({ session = {}, local = {}, version = null, codeVersion
     webRequest: { onBeforeRequest: event("request"), onHeadersReceived: event("headers"), onBeforeRedirect: event("redirect") },
     runtime: { getURL: (file) => `chrome-extension://aurion/${file}`, id: EXTENSION_ID, onMessage: event("message"), onStartup: event("startup"), onInstalled: event("installed"),
       getManifest: () => { if (!version) throw new Error("sin saludo"); return { version }; },
-      reload: () => { reloads.count += 1; } },
+      reload: () => { reloads.count += 1; },
+      sendMessage: async (message) => { sent.push(plain(message)); },
+      sendNativeMessage: async (host, message) => {
+        natives.push([host, plain(message)]);
+        if (!onNative) throw new Error("Specified native messaging host not found.");
+        return onNative();
+      } },
     tabs: {
       TAB_ID_NONE: -1,
       onUpdated: event("updated"),
@@ -98,7 +105,8 @@ function startBackground({ session = {}, local = {}, version = null, codeVersion
     chrome, fetch: fetchStub, URL, AbortController, setTimeout, clearTimeout, TextEncoder, TextDecoder, console
   });
   context.importScripts = (...names) => names.forEach((name) => vm.runInContext(read(name), context));
-  vm.runInContext(read("worker.js").replace(/(CODE_VERSION = )'[^']+'/, `$1'${codeVersion}'`), context);
+  vm.runInContext(read("worker.js").replace(/(CODE_VERSION = )'[^']+'/, `$1'${codeVersion}'`)
+    .replace(/(OPENING_RETRY_MS = )\d+/, (_all, name) => `${name}5`), context);
 
   const request = (url, extra = {}) => (listeners.request || []).forEach((fn) => fn({
     url, tabId: 1, frameId: 2, initiator: PLAYER, type: "xmlhttprequest", documentId: "doc-1", ...extra
@@ -127,7 +135,7 @@ function startBackground({ session = {}, local = {}, version = null, codeVersion
   };
   const ask = (data, sender = { url: "chrome-extension://aurion/popup.html" }) => new Promise((resolve) => { listeners.message[0](data, sender, resolve); });
   return { listeners, filters, documents, redirect, message, request, headers, media, session, rules, sent, fetches, reloads,
-    injected, menus, tabReloads, navigate, ask, tabs, local };
+    injected, menus, tabReloads, navigate, ask, tabs, local, natives };
 }
 
 test("a manifest is found even inside embed-looking folders or odd domains", async () => {
@@ -242,6 +250,7 @@ test("the YouTube session is sent as real Netscape lines", async () => {
 async function openPopup({ url = "https://jkanime.net/demo/1/", local = {}, mediaList = [], isAurionOpen = true } = {}) {
   const posts = [];
   const messages = [];
+  const opening = new Set();
   const elements = {};
   const element = (tag = "") => ({
     tag, handlers: {}, attributes: {}, children: [], textContent: "", hidden: false,
@@ -253,21 +262,25 @@ async function openPopup({ url = "https://jkanime.net/demo/1/", local = {}, medi
   let onReady;
   const context = vm.createContext({
     URL, window: { close() {} },
-    fetch: async (_url, options) => {
-      if (!isAurionOpen) throw new Error("cerrado");
-      posts.push(JSON.parse(options.body));
-      return { ok: true };
-    },
     document: { addEventListener: (_name, fn) => { onReady = fn; }, getElementById: (id) => (elements[id] ||= element()), createElement: element },
     chrome: {
       storage: { local: { get: async () => local, set() {} } },
       tabs: { query: async () => [{ id: 1, title: "Demo 1 - Portal", url }], sendMessage: async () => ({ title: "Demo - Ep 1" }) },
-      runtime: { sendMessage: async (message) => { messages.push(plain(message)); return message.type === "GET_MEDIA_INFO" ? { mediaList } : { ok: true }; } }
+      runtime: {
+        onMessage: { addListener: (fn) => opening.add(fn), removeListener: (fn) => opening.delete(fn) },
+        sendMessage: async (message) => {
+          messages.push(plain(message));
+          if (message.type === "GET_MEDIA_INFO") return { mediaList };
+          if (message.type === "AURION_ENQUEUE") posts.push(plain(message.payload));
+          if (!isAurionOpen) opening.forEach((fn) => fn({ type: "AURION_OPENING" }));
+          return isAurionOpen ? { ok: true } : { ok: false, offline: true };
+        }
+      }
     }
   });
   ["sites.js", "player_bar.js", "popup.js"].forEach((name) => vm.runInContext(read(name), context));
   await onReady();
-  return { elements, posts, messages };
+  return { elements, posts, messages, opening };
 }
 
 test("the popup sends the stream type and the player address", async () => {
@@ -286,6 +299,7 @@ test("the popup sends the stream type and the player address", async () => {
   const retry = closed.elements["detected-streams-list"].children[0].children[1];
   await retry.handlers.click();
   assert.deepEqual([retry.textContent, retry.disabled], ["Abre Aurion", false]);
+  assert.equal(closed.opening.size, 0);
 });
 
 test("the popup turns a site on or off and never offers it on browser pages", async () => {
@@ -802,6 +816,60 @@ test("the YouTube button and the right-click menu open the video in Aurion", asy
   assert.deepEqual(opened(), ["https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://www.youtube.com/watch?v=abcdefghijk", "https://www.youtube.com/playlist?list=PL1234567890"]);
   assert.equal((await app.ask({ type: "AURION_OPEN_YOUTUBE", url: "https://malo.example/" }, { tab: { id: 4 } })).ok, false);
   assert.equal(opened().length, 3);
+});
+
+/** Un Aurion cerrado que, al abrirlo, contesta 503 unas veces antes de poder recibir enlaces. */
+function closedAurion({ canOpen = true, waits = 2 } = {}) {
+  const state = { isOpen: false, waits, received: [] };
+  const app = startBackground({
+    onNative: () => { state.isOpen = canOpen; return { ok: canOpen }; },
+    onFetch: (url, options) => {
+      if (!/open_youtube|enqueue/.test(url)) return undefined;
+      if (!state.isOpen) throw new TypeError("Failed to fetch");
+      if (state.waits-- > 0) return { ok: false, status: 503, headers: { get: () => null } };
+      state.received.push(JSON.parse(options.body));
+      return undefined;
+    }
+  });
+  return { app, state };
+}
+
+test("pressing with Aurion closed opens it once and delivers the link when it is ready", async () => {
+  const video = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+  const youtube = closedAurion();
+  const send = () => youtube.app.ask({ type: "AURION_OPEN_YOUTUBE", url: video }, { tab: { id: 4 } });
+  const [first] = await Promise.all([send(), youtube.app.ask({ type: "AURION_OPEN_YOUTUBE", url: video }, { tab: { id: 5 } })]);
+  assert.equal(first.ok, true);
+  assert.deepEqual(youtube.app.natives, [["com.manolilloo.aurion", { open: true }]]);
+  assert.deepEqual(youtube.state.received, [{ url: video }, { url: video }]);
+  assert.ok(youtube.app.sent.some((message) => message.type === "AURION_OPENING"));
+
+  const anime = closedAurion();
+  const payload = { page_title: "Demo - Ep 1", stream_url: "https://cdn.example/a.m3u8" };
+  assert.equal((await anime.app.ask({ type: "AURION_ENQUEUE", payload }, { tab: { id: 1 } })).ok, true);
+  assert.deepEqual(anime.state.received, [payload]);
+  const popup = closedAurion();
+  assert.equal((await popup.app.ask({ type: "AURION_ENQUEUE", payload })).ok, true);
+  assert.equal((await popup.app.ask({ type: "AURION_ENQUEUE", payload }, { url: "https://malo.example/" })).ok, false);
+  assert.equal(popup.state.received.length, 1);
+});
+
+test("Aurion is never opened without a press, nor when it refuses or hangs", async () => {
+  const idle = closedAurion();
+  await settle();
+  await idle.app.navigate("https://portal.example/ver/demo-2");
+  assert.deepEqual(idle.app.natives, []);
+
+  for (const failure of [() => ({ ok: false, status: 400, headers: { get: () => null } }), () => { throw Object.assign(new Error("tarda"), { name: "AbortError" }); }]) {
+    const app = startBackground({ onNative: () => ({ ok: true }), onFetch: (url) => (url.endsWith("/api/open_youtube") ? failure() : undefined) });
+    const result = await app.ask({ type: "AURION_OPEN_YOUTUBE", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" }, { tab: { id: 4 } });
+    assert.equal(result.ok, false);
+    assert.deepEqual(app.natives, []);
+  }
+
+  const missing = closedAurion({ canOpen: false });
+  const result = await missing.app.ask({ type: "AURION_OPEN_YOUTUBE", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" }, { tab: { id: 4 } });
+  assert.deepEqual([result.ok, result.offline], [false, true]);
 });
 
 test("a right click with Aurion closed or still old says why", async () => {

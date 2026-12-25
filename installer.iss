@@ -1,5 +1,5 @@
 #define MyAppName "Aurion"
-#define MyAppVersion "2.1.1"
+#define MyAppVersion "2.1.2"
 #define MyAppPublisher "Aurion Project"
 #define MyAppExeName "Aurion.exe"
 
@@ -62,7 +62,13 @@ Name: "{userprograms}\{#MyAppName}\Desinstalar {#MyAppName}"; Filename: "{uninst
 Name: "{userdesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon; IconFilename: "{app}\{#MyAppExeName}"
 Name: "{userdesktop}\Carpeta Extensión Aurion"; Filename: "{app}\extension"; Tasks: extdesktopicon
 
+[Registry]
+; Lo apunta Aurion al abrirse, para que su extensión pueda abrirlo (core/browser_launch.py). Aquí solo se quita al desinstalar.
+Root: HKCU; Subkey: "Software\Google\Chrome\NativeMessagingHosts\com.manolilloo.aurion"; Flags: dontcreatekey uninsdeletekey
+Root: HKCU; Subkey: "Software\Microsoft\Edge\NativeMessagingHosts\com.manolilloo.aurion"; Flags: dontcreatekey uninsdeletekey
+
 [UninstallDelete]
+Type: files; Name: "{localappdata}\Aurion\navegador.json"
 ; Las cookies cifradas son secretas y se eliminan al desinstalar.
 Type: files; Name: "{localappdata}\Aurion\.yt_session.dpapi"
 Type: files; Name: "{localappdata}\Aurion\.yt_session.dpapi.tmp"

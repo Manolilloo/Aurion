@@ -19,6 +19,10 @@ class FakeBridge:
     def __init__(self):
         self.received = []
         self.greetings = []
+        self.is_ready = True
+
+    def can_receive_links(self):
+        return self.is_ready
 
     def on_extension_link(self, data):
         self.received.append(data)
@@ -51,6 +55,17 @@ class HttpApiTests(unittest.TestCase):
         self.server.shutdown()
         self.server.server_close()
         self.thread.join(timeout=2)
+
+    def test_links_wait_until_the_window_can_receive_them(self):
+        bridge = self.server.bridge_instance
+        bridge.is_ready = False
+        link = {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}
+        for path in ("/api/open_youtube", "/api/enqueue"):
+            self.assertEqual(self.request("POST", path, link)[0], 503)
+        self.assertEqual((bridge.greetings, bridge.received), ([], []))
+        self.assertEqual(self.request("POST", "/api/hello", {"browser": "brave"})[0], 200)
+        bridge.is_ready = True
+        self.assertEqual(self.request("POST", "/api/open_youtube", link)[0], 200)
 
     def request(self, method, path, body=None, origin=EXTENSION_ORIGIN, content_type="application/json"):
         connection = HTTPConnection(self.host, self.port, timeout=3)

@@ -10,6 +10,11 @@ if __name__ == '__main__' and '--finish-update' in sys.argv[1:2]:
     from core.update_swap import main as finish_update
     sys.exit(finish_update(sys.argv[2:]))
 
+# La extensión pide abrir Aurion: también se atiende sin cargar nada más
+if __name__ == '__main__' and sys.argv[1:2] and sys.argv[1].startswith('chrome-extension://'):
+    from core import browser_launch
+    sys.exit(browser_launch.main() if browser_launch.is_browser_call(sys.argv[1:]) else 1)
+
 # Sincronización nativa a los Hz del monitor (165 Hz) sin saturar la CPU
 os.environ['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = (
     '--enable-gpu-rasterization '
@@ -27,6 +32,7 @@ import bottle
 import ctypes
 import webview
 from core.bridge import AurionBridge
+from core.browser_launch import FROM_BROWSER, register_installed
 from core.paths import get_app_data_dir
 from core.web_cache import always_check_files, drop_old_pages
 from core.window_frame import restore_size
@@ -86,6 +92,7 @@ def on_loaded(window, bridge, helper_pid):
     import threading
     threading.Timer(0.3, set_window_icon).start()
     bridge.updater.start(helper_pid)
+    register_installed(get_app_data_dir())
 
 def restored_screen(bridge, was_updated):
     """Tamaño, sitio y telón con los que abrir: los de antes si Aurion se acaba de actualizar."""
@@ -117,6 +124,7 @@ def main():
         min_size=(940, 650),  # media pantalla de 1920
     )
     bridge.set_window(window)
+    bridge._came_from_browser = FROM_BROWSER in sys.argv[1:2]
     if 'x' in place:
         window.events.before_show += lambda: restore_size(window, place['width'], place['height'])
 
