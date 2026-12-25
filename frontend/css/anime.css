@@ -4,7 +4,7 @@
    la estantería guarda los episodios como libros.
    El volumen sale de tres recursos baratos: transformaciones 3D, degradados y sombras
    que no se animan. Lo que se mueve en reposo son solo transformaciones, sin desenfoques.
-   Todo cuelga de `body.mode-anime`: Cine y YouTube no se ven afectados.
+   Todo cuelga de `body.mode-anime`: YouTube no se ve afectado.
    ========================================================= */
 
 @font-face {
@@ -65,6 +65,8 @@ body.mode-anime {
   background-color: var(--an-room) !important;
   background-image: radial-gradient(120% 90% at 22% 0%, var(--an-raised) 0%, transparent 62%) !important;
 }
+/* Color elegido en Ajustes en vez del de la portada */
+body.mode-anime.has-fixed-tone { --an-light: var(--color-accent-1); --an-dark: var(--color-accent-1); }
 /* Sin transición en el arranque: solo al cambiar de serie */
 body.mode-anime:has(.an[data-ready="true"]) { transition: background-color .6s var(--an-out); }
 
@@ -1019,10 +1021,6 @@ body.mode-anime #match-modal-card .modal-btn-confirm { --side: var(--an-paper-ed
 body.mode-anime #match-modal-card .modal-btn-correct { background: var(--an-raised-2); color: var(--an-text); }
 body.mode-anime #match-modal-card .search-input { background: var(--an-well) !important; border: 0 !important; border-radius: 14px !important; box-shadow: inset 0 2px 5px var(--an-shade), inset 0 -1px 0 var(--an-hi) !important; color: var(--an-text); }
 body.mode-anime #match-modal-card .search-input::placeholder { color: var(--an-soft); }
-body.mode-anime #match-modal-card .matrix-switch { background: var(--an-well) !important; border-radius: 14px !important; }
-body.mode-anime #match-modal-card .matrix-thumb { border-radius: 11px !important; background: var(--an-paper) !important; box-shadow: inset 0 1px 0 oklch(1 0 0 / .7), 0 2px 0 var(--an-paper-edge) !important; }
-body.mode-anime #match-modal-card #modal-switch-container .matrix-opt { color: var(--an-soft) !important; text-shadow: none !important; }
-body.mode-anime #match-modal-card #modal-switch-container .matrix-opt.active { color: var(--an-ink) !important; }
 body.mode-anime #match-modal-card .modal-btn-close { color: var(--an-soft); min-width: 32px; min-height: 32px; }
 
 /* ---------- Recorrido guiado ---------- */

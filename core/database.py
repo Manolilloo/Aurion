@@ -83,7 +83,7 @@ class AurionDatabase:
                     limit = 150
                 search_query = str(search_query or "").strip()[:200]
                 mode_filter = str(mode_filter or "all").lower()
-                if mode_filter not in {"all", "anime", "movie", "youtube"}:
+                if mode_filter not in {"all", "anime", "youtube"}:
                     mode_filter = "all"
                 with closing(self._get_conn()) as conn, conn:
                     query = "SELECT * FROM download_history WHERE 1=1"
@@ -122,7 +122,6 @@ class AurionDatabase:
                             COUNT(*) as total_count,
                             COALESCE(SUM(size_bytes), 0) as total_bytes,
                             SUM(CASE WHEN mode = 'anime' THEN 1 ELSE 0 END) as anime_count,
-                            SUM(CASE WHEN mode = 'movie' THEN 1 ELSE 0 END) as movie_count,
                             SUM(CASE WHEN mode = 'youtube' THEN 1 ELSE 0 END) as yt_count
                         FROM download_history
                     """).fetchone()
@@ -131,14 +130,13 @@ class AurionDatabase:
                         "total_count": stats_row["total_count"] or 0,
                         "total_bytes": stats_row["total_bytes"] or 0,
                         "anime_count": stats_row["anime_count"] or 0,
-                        "movie_count": stats_row["movie_count"] or 0,
                         "yt_count": stats_row["yt_count"] or 0
                     }
 
                     return {"items": items, "stats": stats}
             except Exception as e:
                 print(f"[Database] Error consultando historial: {e}")
-                return {"items": [], "stats": {"total_count": 0, "total_bytes": 0, "anime_count": 0, "movie_count": 0, "yt_count": 0}}
+                return {"items": [], "stats": {"total_count": 0, "total_bytes": 0, "anime_count": 0, "yt_count": 0}}
 
     def get_known_resolutions(self):
         """Calidad anotada de cada descarga, por (ruta, tamaño) del archivo."""

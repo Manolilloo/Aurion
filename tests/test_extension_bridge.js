@@ -9,7 +9,7 @@ const KOORI = { title: "Koori no Jouheki", alt_title: "The Ramparts of Ice" };
 const KOORI_2 = { title: "Koori no Jouheki 2nd Season", alt_title: "The Ramparts of Ice Season 2" };
 const ENTERTAINMENT = { title: "Kimetsu no Yaiba: Yuukaku-hen", alt_title: "Demon Slayer: Entertainment District Arc" };
 
-function createApp(title = "Esperando consulta...", episodes = [], mode = "anime") {
+function createApp(title = "Esperando consulta...", episodes = []) {
   const elements = {};
   const getElementById = (id) => (elements[id] ??= {
     classes: new Set(),
@@ -30,8 +30,8 @@ function createApp(title = "Esperando consulta...", episodes = [], mode = "anime
   };
   const app = { state, cancelled: [], season: 1, results: [], sent: 0 };
   const window = {
-    modeStates: { [mode]: state },
-    currentMode: mode,
+    modeStates: { anime: state },
+    currentMode: "anime",
     updatePoster: (_image, newTitle) => { state.title = newTitle; },
     setStepperValue: (id, value) => { if (id === "cfg-season") app.season = value; },
     pyCall: async (name, ...values) => {
@@ -169,12 +169,4 @@ test("one-word series are real names, not codes from the site", async () => {
   const app = createApp("Koori no Jouheki", [1]);
   assert.equal(await app.receive("xK92hsQ_1"), false);
   assert.match(app.titles().at(-1), /^Koori no Jouheki - Ep/);
-});
-
-test("films keep their queue", async () => {
-  const app = createApp("Dune", [], "movie");
-  app.state.queue.push({ id: "m1", status: "En cola", title: "Dune", url: "https://old.example/dune" });
-  app.results = [{ title: "Arrival" }];
-  assert.equal(await app.receive("Arrival of the ship"), true);
-  assert.deepEqual(app.cancelled, []);
 });

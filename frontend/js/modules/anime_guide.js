@@ -80,11 +80,10 @@ window.AnimeGuide = (function () {
   const isElsewhere = () => window.AnimeSaga.isOpen() || window.AnimeDiscover.isOpen() || window.AnimeCalendar.isOpen()
     || (!$('an-results').hidden && !['search', 'extension', 'catch'].includes(STEPS[index]?.id));
   const isCovered = () => !document.body.classList.contains('mode-anime')
-    || !!document.querySelector('.modal-backdrop.active, .ext-modal-overlay.active, .history-modal-overlay.active')
+    || !!document.querySelector('body.settings-open, .modal-backdrop.active, .ext-modal-overlay.active, .history-modal-overlay.active')
     || !$('an-ask').hidden
     || isElsewhere()
-    || (isTomeOpen() && !!STEPS[index]?.target && !['tome', 'site'].includes(STEPS[index].id)) // lo señalado quedaría detrás
-    || $('settings-modal-overlay')?.style.display === 'flex';
+    || (isTomeOpen() && !!STEPS[index]?.target && !['tome', 'site'].includes(STEPS[index].id)) // lo señalado quedaría detrás;
 
   function start() {
     if (!isOn()) timer = setInterval(tick, TICK_MS);

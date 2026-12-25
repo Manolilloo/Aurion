@@ -18,10 +18,10 @@ class DownloaderPathTests(unittest.TestCase):
         path = os.path.abspath(path)
         self.assertEqual(os.path.normcase(os.path.commonpath([self.base, path])), os.path.normcase(self.base))
 
-    def test_movie_title_cannot_escape_destination(self):
+    def test_title_cannot_escape_destination(self):
         result = self.downloader.resolve_destination_folder({
             "dir": self.base,
-            "active_mode": "movie",
+            "active_mode": "anime",
             "title": "../../outside",
         })
         self.assert_inside_base(result)
@@ -30,8 +30,9 @@ class DownloaderPathTests(unittest.TestCase):
     def test_windows_reserved_title_is_sanitized(self):
         result = self.downloader.resolve_destination_folder({
             "dir": self.base,
-            "active_mode": "movie",
+            "active_mode": "anime",
             "title": "CON",
+            "is_single_season": True,
         })
         self.assert_inside_base(result)
         self.assertEqual(os.path.basename(result), "_CON")
