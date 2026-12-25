@@ -20,6 +20,7 @@ class DownloaderSkipTests(unittest.TestCase):
         self.window = RecordingWindow()
         self.downloader = object.__new__(AurionDownloader)
         self.downloader.bridge = SimpleNamespace(_window=self.window)
+        self.downloader.ffmpeg_path = None
 
     def tearDown(self):
         self.temp_dir.cleanup()

@@ -1,5 +1,5 @@
 #define MyAppName "Aurion"
-#define MyAppVersion "1.2.0"
+#define MyAppVersion "2.0.0"
 #define MyAppPublisher "Aurion Project"
 #define MyAppExeName "Aurion.exe"
 
@@ -63,6 +63,8 @@ Type: files; Name: "{localappdata}\Aurion\.yt_session.dpapi.tmp"
 ; Borra recursivamente la carpeta de la aplicación.
 ;
 Type: filesandordirs; Name: "{app}\_internal"
+; Actualización a medio preparar (core/updater.py)
+Type: filesandordirs; Name: "{app}\.update"
 ; Borra cualquier archivo residual generado tras la instalación (logs, configs, temp)
 Type: files; Name: "{app}\*.json"
 Type: files; Name: "{app}\*.log"

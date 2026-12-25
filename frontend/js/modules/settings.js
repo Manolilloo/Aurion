@@ -19,7 +19,7 @@ window.SettingsModule = (function() {
     ariaConnections: '16',
     finishAction: 'open_folder',
     sectionsOrder: ['anime', 'movie', 'youtube'],
-    sectionsVisibility: { anime: true, movie: true, youtube: true }
+    sectionsVisibility: { anime: true, movie: false, youtube: true }
   };
 
   let currentSettings = { ...defaultSettings };
@@ -583,42 +583,6 @@ window.SettingsModule = (function() {
           btnClean.style.pointerEvents = 'auto';
         }, 2200);
       }, 400);
-    });
-
-    // Buscar actualizaciones
-    const btnUpdateCheck = document.getElementById('btn-manual-check-updates');
-    const txtUpdate = document.getElementById('update-btn-txt');
-    const feedbackEl = document.getElementById('update-status-feedback');
-
-    btnUpdateCheck?.addEventListener('click', () => {
-      if (typeof window.playSynth === 'function') window.playSynth('chord');
-      btnUpdateCheck.classList.add('is-checking');
-      if (txtUpdate) txtUpdate.textContent = 'Verificando repositorio...';
-      if (feedbackEl) {
-        feedbackEl.textContent = 'Conectando con GitHub API...';
-        feedbackEl.style.color = '#94a3b8';
-      }
-
-      if (window.pyCall) {
-        window.pyCall('check_for_updates');
-      }
-
-      setTimeout(() => {
-        btnUpdateCheck.classList.remove('is-checking');
-        if (txtUpdate) txtUpdate.textContent = 'Buscar actualizaciones ahora';
-        if (feedbackEl) {
-          const isModalOpen = document.getElementById('update-modal-overlay')?.classList.contains('active');
-          if (!isModalOpen) {
-            feedbackEl.textContent = '✔ ¡Aurion v1.2.0 está completamente al día!';
-            feedbackEl.style.color = '#10b981';
-            setTimeout(() => {
-              feedbackEl.textContent = '';
-            }, 3500);
-          } else {
-            feedbackEl.textContent = '';
-          }
-        }
-      }, 2500);
     });
   }
 

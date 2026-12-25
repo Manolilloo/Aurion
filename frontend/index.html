@@ -5,15 +5,37 @@
   <meta charset="UTF-8">
   <title>Aurion</title>
   <link rel="stylesheet" href="css/utopia.css">
+  <link rel="stylesheet" href="css/anime.css">
+  <link rel="stylesheet" href="css/anime_pages.css">
+  <link rel="stylesheet" href="css/guide.css">
+  <link rel="stylesheet" href="css/youtube.css">
+  <link rel="stylesheet" href="css/updates.css">
 </head>
 
 <body class="mode-anime">
+  <!-- NOVEDADES: el número de versión hace de telón al reiniciar y luego presenta la lista (js/modules/updates.js) -->
+  <div class="up up-edition" id="up-edition" role="dialog" aria-modal="true" aria-labelledby="up-headline" hidden>
+    <div class="up-face">
+      <div class="up-mark" id="up-mark">
+        <p class="up-kicker" id="up-kicker"></p>
+        <div class="up-number" id="up-number" aria-hidden="true"></div>
+      </div>
+      <div class="up-say">
+        <h2 id="up-headline"></h2>
+        <button class="up-btn up-btn-solid" id="up-enter" type="button">Entrar</button>
+      </div>
+    </div>
+    <div class="up-list" id="up-list" tabindex="0" aria-label="Lista de novedades"></div>
+  </div>
+  <script src="js/modules/updates.js"></script>
   <!-- FONDOS AMBIENTALES -->
   <div class="ambient-layer ambient-primary" id="ambient-layer-1"></div>
   <div class="ambient-layer ambient-secondary" id="ambient-layer-2"></div>
+  <!-- Fondo vivo de Anime: la ilustración de la serie bajo una trama de manga -->
+  <div class="an-scenery" aria-hidden="true"><div id="an-scenery"></div></div>
 
   <!-- BARRA SUPERIOR CUSTOM FRAMELESS -->
-  <div class="top-nav pywebview-drag-region" id="top-nav-bar">
+  <div class="top-nav" id="top-nav-bar">
     <div class="sites-dock" id="sites-dock">
       <div class="sites-trigger">SITIOS ▶</div>
       <div class="sites-items-box" id="sites-items-box"></div>
@@ -33,15 +55,8 @@
 
     <!-- CONTROLES DE VENTANA INTEGRADOS CON BOTÓN TUTORIAL LIQUID GLASS -->
     <div class="nav-right-cluster">
-      <button class="liquid-update-badge-btn" id="btn-update-badge" title="Nueva versión disponible">
-        <span class="liquid-update-glow"></span>
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-          stroke-linejoin="round">
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-          <polyline points="7 10 12 15 17 10"></polyline>
-          <line x1="12" y1="15" x2="12" y2="3"></line>
-        </svg>
-        <span class="update-pulse-dot"></span>
+      <button class="liquid-help-btn up-chip" id="up-chip" type="button" hidden>
+        <svg viewBox="0 0 36 36" aria-hidden="true"><circle class="up-chip-track" cx="18" cy="18" r="15"/><circle class="up-chip-fill" cx="18" cy="18" r="15" pathLength="100"/><path d="M18 11v13M12.5 18.5 18 24l5.5-5.5"/></svg>
       </button>
 
       <!-- BOTÓN ASISTENTE DE EXTENSIÓN (PIEZA DE PUZLE RELLENA) -->
@@ -68,20 +83,341 @@
       </button>
 
       <div class="window-controls-box">
-        <button class="win-btn win-settings-btn" id="win-settings" title="Ajustes de Aurion">
+        <button class="win-btn win-settings-btn" id="win-settings" title="Ajustes de Aurion" aria-label="Ajustes de Aurion">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
           </svg>
         </button>
-        <button class="win-btn" id="win-min" title="Minimizar">─</button>
-        <button class="win-btn" id="win-max" title="Maximizar / Restaurar">□</button>
-        <button class="win-btn win-btn-close" id="win-close" title="Cerrar">✕</button>
+        <button class="win-btn" id="win-min" title="Minimizar" aria-label="Minimizar"><svg class="win-icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 6h9"/></svg></button>
+        <button class="win-btn" id="win-max" title="Maximizar" aria-label="Maximizar"><svg class="win-icon win-icon-max" viewBox="0 0 12 12" aria-hidden="true"><path d="M1.75 1.75h8.5v8.5h-8.5z"/></svg><svg class="win-icon win-icon-restore" viewBox="0 0 12 12" aria-hidden="true"><path d="M1.5 3.75h6.75v6.75H1.5zM3.75 3.75V1.5h6.75v6.75H8.25"/></svg></button>
+        <button class="win-btn win-btn-close" id="win-close" title="Cerrar" aria-label="Cerrar"><svg class="win-icon" viewBox="0 0 12 12" aria-hidden="true"><path d="M1.75 1.75l8.5 8.5M10.25 1.75l-8.5 8.5"/></svg></button>
       </div>
     </div>
   </div>
 
-  <!-- CABINA PRINCIPAL -->
+  <!-- SECCIÓN ANIME: LA CAJA DE COLECCIONISTA (css/anime.css + js/modules/anime_*.js) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+    <defs>
+      <symbol id="ic-search" viewBox="0 0 20 20"><circle cx="8.5" cy="8.5" r="5.5"/><path d="m13 13 4.5 4.5"/></symbol>
+      <symbol id="ic-close" viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15"/></symbol>
+      <symbol id="ic-folder" viewBox="0 0 20 20"><path d="M2.5 5.5v10h15v-8h-8l-2-2z"/></symbol>
+      <symbol id="ic-tune" viewBox="0 0 20 20"><path d="M2.5 6h7M14.5 6h3M2.5 14h3M10.5 14h7"/><circle cx="12" cy="6" r="2.2"/><circle cx="8" cy="14" r="2.2"/></symbol>
+      <symbol id="ic-retry" viewBox="0 0 20 20"><path d="M16 10a6 6 0 1 1-1.8-4.3M16.5 3v3.5H13"/></symbol>
+      <symbol id="ic-play" viewBox="0 0 20 20"><path d="M6 4v12l10-6z"/></symbol>
+      <symbol id="ic-skip" viewBox="0 0 20 20"><path d="M5 5v10l7-5zM15 5v10"/></symbol>
+      <symbol id="ic-sound" viewBox="0 0 20 20"><path d="M3 8v4h3l4 3.5v-11L6 8zM13 7.5a3.5 3.5 0 0 1 0 5M15.3 5a7 7 0 0 1 0 10"/></symbol>
+      <symbol id="ic-silent" viewBox="0 0 20 20"><path d="M3 8v4h3l4 3.5v-11L6 8zM13.5 8l4 4M17.5 8l-4 4"/></symbol>
+      <symbol id="ic-minus" viewBox="0 0 20 20"><path d="M5 10h10"/></symbol>
+      <symbol id="ic-plus" viewBox="0 0 20 20"><path d="M5 10h10M10 5v10"/></symbol>
+      <symbol id="ic-books" viewBox="0 0 20 20"><path d="M3.5 3.5h3v13h-3zM8.5 3.5h3v13h-3zM13.2 4.6l2.9-.8 2.4 12.1-2.9.7z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+      <symbol id="ic-back" viewBox="0 0 20 20"><path d="M12.5 4.500 7 10l5.500 5.500" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="ic-save" viewBox="0 0 20 20"><path d="M10 3.500v9M6 9l4 4 4-4M4 16.500h12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+      <symbol id="ic-next" viewBox="0 0 20 20"><path d="M7.5 4.5 13 10l-5.5 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    </defs>
+  </svg>
+
+  <main class="an" id="anime-stage" aria-label="Anime">
+    <header class="an-head">
+      <div class="an-search" id="an-search" role="search">
+        <svg class="an-ic" aria-hidden="true"><use href="#ic-search"/></svg>
+        <input class="an-q" id="an-q" type="text" title="Atajo: /" aria-keyshortcuts="/" role="combobox" aria-label="Buscar un anime" aria-expanded="false"
+          aria-controls="an-fan" aria-autocomplete="list" placeholder="Busca un anime" autocomplete="off" spellcheck="false" maxlength="200">
+        <button class="an-iconbtn" id="an-q-clear" type="button" aria-label="Cerrar la búsqueda" hidden>
+          <svg class="an-ic" aria-hidden="true"><use href="#ic-close"/></svg>
+        </button>
+      </div>
+      <!-- El tocadiscos: opening de la serie activa -->
+      <div class="an-doors">
+        <button class="an-door" id="an-door-discover" type="button">
+          <span class="an-door-strip" id="an-door-strip" aria-hidden="true"><i></i><i></i><i></i></span><span>Descubrir</span>
+        </button>
+        <button class="an-door" id="an-door-calendar" type="button" title="Calendario de estrenos">
+          <span class="an-door-leaf" aria-hidden="true"><small id="an-door-month"></small><b id="an-door-day"></b></span><span>Estrenos</span>
+        </button>
+      </div>
+      <div class="an-deck" id="an-deck" role="group" aria-label="Opening de la serie" hidden>
+        <div class="an-deck-ctl">
+          <button class="an-iconbtn an-deck-prev" id="an-deck-prev" type="button" aria-label="Opening anterior"><svg class="an-ic" aria-hidden="true"><use href="#ic-skip"/></svg></button>
+          <button class="an-iconbtn" id="an-deck-next" type="button" aria-label="Opening siguiente"><svg class="an-ic" aria-hidden="true"><use href="#ic-skip"/></svg></button>
+          <button class="an-iconbtn an-deck-mute" id="an-deck-mute" type="button"><svg class="an-ic" aria-hidden="true"><use href="#ic-sound"/></svg><svg class="an-ic" aria-hidden="true"><use href="#ic-silent"/></svg></button>
+          <input class="an-deck-volume" id="an-deck-volume" type="range" min="0" max="100" step="1" aria-label="Volumen de la música">
+        </div>
+        <div class="an-deck-text">
+          <p class="an-deck-top"><span class="an-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span id="an-deck-tag"></span></p>
+          <p class="an-deck-title" id="an-deck-title"></p>
+          <p class="an-deck-artist" id="an-deck-artist"></p>
+        </div>
+        <button class="an-disc" id="an-disc" type="button" title="Atajo: M" aria-keyshortcuts="M">
+          <canvas class="an-disc-wave" id="an-disc-wave" width="320" height="320" aria-hidden="true"></canvas>
+          <span class="an-disc-plate" id="an-disc-plate">
+            <span class="an-disc-spin"><span class="an-disc-label" id="an-disc-label"><img id="an-disc-art" alt="" hidden></span></span>
+            <span class="an-disc-shine"></span>
+          </span>
+          <svg class="an-disc-over" viewBox="0 0 100 100" aria-hidden="true">
+            <circle class="an-disc-ring" id="an-disc-ring" cx="50" cy="50" r="48.5" pathLength="1"/>
+            <g class="an-disc-arm" id="an-disc-arm"><path d="M96 8V50l-3 10"/><path class="an-disc-needle" d="M91.500 58l5 1.500-2.600 8.500-5-1.500z"/><circle cx="96" cy="8" r="7"/></g>
+          </svg>
+          <svg class="an-ic an-disc-play" aria-hidden="true"><use href="#ic-play"/></svg>
+        </button>
+      </div>
+      <p class="an-sr" id="an-live" role="status" aria-live="polite"></p>
+    </header>
+
+    <!-- Presentación del opening: se dibuja y se vacía en anime_motion.js -->
+    <div class="an-drop" id="an-drop" aria-hidden="true" hidden></div>
+
+    <!-- SERIE ACTIVA -->
+    <section class="an-hero" id="an-hero" aria-labelledby="an-title">
+      <!-- Tomo de manga: página interior, lomo a la derecha y cubierta que se abre -->
+      <div class="an-scene" id="an-scene">
+        <div class="an-sway"><div class="an-box" id="an-box">
+          <div class="an-page" aria-hidden="true"></div>
+          <span class="an-box-side" aria-hidden="true"><b id="an-spine-title"></b></span>
+          <div class="an-box-front">
+            <span class="an-vol" id="an-vol" aria-hidden="true"></span>
+            <img class="an-box-art" id="an-art" alt="" decoding="async" hidden>
+            <span class="an-box-blank" id="an-blank" aria-hidden="true"></span>
+            <div class="an-band">
+              <span class="an-score" id="an-score"></span>
+              <span class="an-airing" id="an-airing"></span>
+            </div>
+          </div>
+        </div></div>
+        <span class="an-cue" id="an-cue" aria-hidden="true">Pulsa para abrir</span>
+        <button class="an-scene-hit" id="an-scene-hit" type="button" aria-haspopup="dialog"></button>
+      </div>
+
+      <div class="an-info">
+        <h1 class="an-title" id="an-title"></h1>
+        <p class="an-lead" id="an-lead" hidden></p>
+
+        <div class="an-setup" id="an-setup">
+          <div class="an-row" id="an-season">
+            <span class="an-label" id="an-season-label">Temporada</span>
+            <div class="an-stepper" id="an-stepper" role="group" aria-labelledby="an-season-label">
+              <button class="an-iconbtn" type="button" id="an-season-dec" aria-label="Temporada anterior"><svg class="an-ic" aria-hidden="true"><use href="#ic-minus"/></svg></button>
+              <output class="an-season-val" id="an-season-val" aria-live="polite">1</output>
+              <button class="an-iconbtn" type="button" id="an-season-inc" aria-label="Temporada siguiente"><svg class="an-ic" aria-hidden="true"><use href="#ic-plus"/></svg></button>
+            </div>
+            <label class="an-check" id="an-single-wrap">
+              <input type="checkbox" id="an-single"><span class="an-check-box" aria-hidden="true"></span><span>Temporada única</span>
+            </label>
+          </div>
+          <div class="an-row" id="an-dest">
+            <label class="an-label" for="an-dir">Guardar en</label>
+            <div class="an-dir">
+              <input class="an-dir-input" id="an-dir" type="text" placeholder="Elige una carpeta" spellcheck="false" autocomplete="off" maxlength="1024">
+              <button class="an-btn" id="an-browse" type="button"><svg class="an-ic" aria-hidden="true"><use href="#ic-folder"/></svg><span>Cambiar</span></button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- OBI: sale de la caja con la acción principal y el progreso -->
+      <div class="an-obi" id="an-obi" data-state="empty">
+        <span class="an-obi-track" aria-hidden="true"><span class="an-obi-fill" id="an-obi-fill"></span></span>
+        <div class="an-obi-body">
+          <div class="an-obi-text">
+            <strong id="an-obi-main"></strong>
+            <span id="an-obi-sub"></span>
+          </div>
+          <div class="an-obi-actions">
+            <button class="an-go an-go-quiet" id="an-go-alt" type="button" hidden></button>
+            <button class="an-go" id="an-go" type="button"></button>
+          </div>
+        </div>
+      </div>
+
+      <div class="an-foot" id="an-foot">
+        <button class="an-btn an-btn-solid" id="an-watch" type="button" aria-haspopup="dialog" hidden>
+          <svg class="an-ic" aria-hidden="true"><use href="#ic-play"/></svg><span>Ver episodios</span>
+        </button>
+        <button class="an-btn" id="an-seasons" type="button" hidden>
+          <svg class="an-ic" aria-hidden="true"><use href="#ic-books"/></svg><span>Temporadas</span>
+        </button>
+        <span class="an-summary" id="an-summary"></span>
+      </div>
+    </section>
+
+    <!-- COLA: aparece con el primer episodio -->
+    <section class="an-queue" id="an-queue" aria-labelledby="an-queue-title" hidden>
+      <div class="an-sechead">
+        <h2 id="an-queue-title">Cola</h2>
+        <span class="an-count" id="an-queue-count"></span>
+        <button class="an-btn" id="an-clear" type="button" hidden>Vaciar</button>
+      </div>
+      <ol class="an-tasks" id="an-tasks"></ol>
+    </section>
+
+    <!-- OPCIONES: escondidas a la derecha; al salir, el resto de la sección se encoge -->
+    <button class="an-tab" id="an-options-toggle" type="button" aria-expanded="false" aria-controls="an-options">
+      <svg class="an-ic" aria-hidden="true"><use href="#ic-tune"/></svg><span>Opciones</span>
+    </button>
+    <aside class="an-sheet" id="an-options" aria-labelledby="an-options-title" inert>
+      <div class="an-sechead">
+        <h2 id="an-options-title">Opciones</h2>
+        <button class="an-iconbtn" id="an-options-close" type="button" aria-label="Cerrar opciones"><svg class="an-ic" aria-hidden="true"><use href="#ic-close"/></svg></button>
+      </div>
+      <div class="an-sheet-body">
+        <!-- Taller: lo que hará Aurion con lo elegido -->
+        <div class="an-press">
+          <div class="an-press-row" id="an-press-row" aria-hidden="true"></div>
+          <p class="an-press-text" id="an-press-text" role="status"></p>
+        </div>
+        <div id="an-engine">
+          <fieldset class="an-field"><legend>A la vez</legend>
+            <div class="an-choices" data-an-cfg="simul"></div></fieldset>
+          <fieldset class="an-field"><legend>Trozos por episodio</legend>
+            <div class="an-choices" data-an-cfg="threads"></div></fieldset>
+        </div>
+        <fieldset class="an-field" id="an-fmt"><legend>Formato</legend>
+          <div class="an-choices" data-an-cfg="fmt"></div></fieldset>
+        <div class="an-tree" id="an-tree" title="Así se guardará cada episodio">
+          <p class="an-tree-folder"><svg class="an-ic" aria-hidden="true"><use href="#ic-folder"/></svg><span id="an-tree-folder"></span></p>
+          <p class="an-tree-file"><span id="an-tree-file"></span><b id="an-tree-ext"></b></p>
+          <p class="an-tree-cover">folder.jpg</p>
+        </div>
+        <div class="an-tiles" id="an-toggles">
+          <label class="an-tile"><input type="checkbox" id="an-cover" role="switch">
+            <span class="an-tile-art an-tile-cover" aria-hidden="true"><img id="an-tile-img" alt=""><i></i></span>
+            <span class="an-tile-text">Guardar la portada</span><span class="an-switch-track" aria-hidden="true"></span></label>
+          <label class="an-tile"><input type="checkbox" id="an-open" role="switch">
+            <span class="an-tile-art an-tile-folder" aria-hidden="true"><i></i></span>
+            <span class="an-tile-text">Abrir la carpeta</span><span class="an-switch-track" aria-hidden="true"></span></label>
+        </div>
+        <div class="an-disk" id="an-disk">
+          <p id="an-disk-text">Elige una carpeta para ver el espacio libre.</p>
+          <div class="an-meter" aria-hidden="true"><span id="an-disk-fill"></span></div>
+          <p class="an-disk-more" id="an-disk-more"></p>
+        </div>
+        <div class="an-ext-row" id="an-ext-row">
+          <p><b>Extensión del navegador</b><span id="an-ext-state"></span></p>
+          <button class="an-btn" id="an-ext" type="button"></button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- TOMO ABIERTO: a doble página, con los sitios flotando sobre las viñetas -->
+    <div class="an-spread" id="an-spread" role="dialog" aria-labelledby="an-spread-title" tabindex="-1" hidden>
+      <div class="an-spread-back" id="an-spread-back"></div>
+      <h2 class="an-sr" id="an-spread-title"></h2>
+      <div class="an-tome" id="an-tome">
+        <div class="an-leaf an-leaf-left" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="an-tome-cover" id="an-tome-cover" aria-hidden="true">
+          <div class="an-tome-front" id="an-tome-front"></div>
+          <div class="an-leaf an-leaf-right"><i></i></div>
+        </div>
+        <div class="an-tome-sites" id="an-sites"></div>
+        <button class="an-tome-close" id="an-tome-close" type="button" aria-label="Cerrar el tomo"><svg class="an-ic" aria-hidden="true"><use href="#ic-close"/></svg></button>
+      </div>
+      <div class="an-tip" id="an-tip" role="status"></div>
+      <div class="an-ask" id="an-ask" role="alertdialog" aria-labelledby="an-ask-title" aria-describedby="an-ask-text" hidden>
+        <div class="an-ask-card">
+          <h2 id="an-ask-title">Falta la extensión de Aurion</h2>
+          <p id="an-ask-text"></p>
+          <button class="an-go" id="an-ask-setup" type="button">Configurar la extensión</button>
+          <button class="an-go an-go-quiet" id="an-ask-skip" type="button"></button>
+          <button class="an-ask-have" id="an-ask-have" type="button">Ya la tengo instalada</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ESTANTERÍA: lo que hay en la carpeta de anime -->
+    <section class="an-shelf" id="an-shelf" aria-labelledby="an-shelf-title">
+      <div class="an-sechead">
+        <h2 id="an-shelf-title">Estantería</h2>
+        <span class="an-count" id="an-shelf-count"></span>
+        <div class="an-shelf-tools" id="an-shelf-tools" hidden>
+          <div class="an-seg an-seg-small" id="an-shelf-sort" role="group" aria-label="Ordenar series"></div>
+        </div>
+      </div>
+      <div class="an-board" id="an-board" tabindex="-1"></div>
+    </section>
+
+    <!-- RESULTADOS -->
+    <!-- COLECCIÓN: todas las entregas del anime elegido (js/modules/anime_saga.js) -->
+    <section class="an-saga" id="an-saga" aria-labelledby="an-saga-title" data-state="closed" hidden>
+      <header class="an-saga-head">
+        <div><h2 id="an-saga-title"></h2><p id="an-saga-sub" role="status"></p></div>
+        <button class="an-btn" id="an-saga-retry" type="button" hidden><svg class="an-ic" aria-hidden="true"><use href="#ic-retry"/></svg><span>Volver a probar</span></button>
+        <button class="an-btn" id="an-saga-close" type="button"><svg class="an-ic" aria-hidden="true"><use href="#ic-close"/></svg><span>Cerrar</span></button>
+      </header>
+      <div class="an-saga-shelves">
+        <div class="an-saga-shelf" id="an-saga-seasons" role="group" aria-label="Temporadas"></div>
+        <div class="an-saga-shelf is-small" id="an-saga-extras" role="group" aria-label="Películas, OVA y especiales" hidden></div>
+      </div>
+      <div class="an-saga-pick" id="an-saga-pick"></div>
+    </section>
+
+    <!-- DESCUBRIR: viñetas en diagonal con animes que no se tienen (css/anime_pages.css + js/modules/anime_discover.js) -->
+    <section class="ap ad" id="an-discover" aria-label="Descubrir animes" data-state="loading" hidden>
+      <header class="ap-head">
+        <h2>Descubrir</h2>
+        <div class="ad-views" id="ad-views" role="group" aria-label="Qué enseñar">
+          <button type="button" data-view="for_you" aria-pressed="true">Para ti</button>
+          <button type="button" data-view="trending" aria-pressed="false">Lo más seguido</button>
+        </div>
+        <button class="ad-btn" id="ad-calendar" type="button">Ver estrenos</button>
+        <button class="ap-close" id="ad-close" type="button" aria-label="Cerrar"><svg class="an-ic" aria-hidden="true"><use href="#ic-close"/></svg></button>
+      </header>
+      <div class="ad-stage" id="ad-stage" tabindex="0" role="group" aria-label="Animes. Flechas para pasar, Intro para abrir su tomo">
+        <div class="ad-strip" id="ad-strip" aria-hidden="true"></div>
+        <p class="ad-bubble" id="ad-bubble" hidden></p>
+      </div>
+      <div class="ad-info">
+        <div class="ad-say" aria-live="polite"><h3 id="ad-title"></h3><dl class="ad-facts" id="ad-facts"></dl></div>
+        <div class="ad-side">
+          <div class="ad-actions" id="ad-actions"></div>
+          <button class="ad-undo" id="ad-undo" type="button" hidden>Ya no saldrá más. <b>Deshacer</b></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ESTRENOS: el mes en viñetas y un taco de hojas con el día (js/modules/anime_calendar.js) -->
+    <section class="ap ac" id="an-calendar" aria-label="Calendario de estrenos" data-state="loading" hidden>
+      <header class="ap-head">
+        <h2 class="ac-title" id="ac-title"></h2>
+        <div class="ac-nav">
+          <button type="button" id="ac-prev" aria-label="Mes anterior"><svg class="an-ic" aria-hidden="true"><use href="#ic-next"/></svg></button>
+          <button type="button" id="ac-next" aria-label="Mes siguiente"><svg class="an-ic" aria-hidden="true"><use href="#ic-next"/></svg></button>
+          <button class="ad-btn" id="ac-today" type="button">Hoy</button>
+        </div>
+        <p class="ac-count" id="ac-count" role="status"></p>
+        <button class="ad-btn" id="ac-undated" type="button" aria-pressed="false" hidden></button>
+        <button class="ad-btn" id="ac-discover" type="button">Descubrir</button>
+        <button class="ap-close" id="ac-close" type="button" aria-label="Cerrar"><svg class="an-ic" aria-hidden="true"><use href="#ic-close"/></svg></button>
+      </header>
+      <div class="ac-pad" id="ac-pad">
+        <div class="ac-leaves" id="ac-leaves" aria-live="polite"></div>
+        <div class="ac-list" id="ac-list"></div>
+      </div>
+      <div class="ac-month">
+        <div class="ac-week" aria-hidden="true"><span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span><span>Dom</span></div>
+        <div class="ac-grid" id="ac-grid" role="group" aria-label="Días del mes"></div>
+        <div class="ac-error"><p>AniList no responde.</p><button class="ad-btn is-main" id="ac-retry" type="button">Volver a probar</button></div>
+      </div>
+    </section>
+
+    <section class="an-results" id="an-results" aria-label="Resultados de la búsqueda" hidden>
+      <div class="an-results-bar">
+        <p class="an-results-count" id="an-results-count"></p>
+        <div class="an-pager" id="an-results-pager" hidden>
+          <button class="an-iconbtn" id="an-page-prev" type="button" aria-label="Anteriores"><svg class="an-ic" aria-hidden="true"><use href="#ic-next"/></svg></button>
+          <button class="an-iconbtn" id="an-page-next" type="button" aria-label="Siguientes"><svg class="an-ic" aria-hidden="true"><use href="#ic-next"/></svg></button>
+        </div>
+        <div class="an-seg an-seg-small" id="an-results-filter" role="group" aria-label="Filtrar resultados"></div>
+        <div class="an-seg an-seg-small" id="an-results-sort" role="group" aria-label="Ordenar resultados"></div>
+      </div>
+      <div class="an-animes" id="an-results-animes" role="group" aria-label="Animes encontrados" hidden></div>
+      <div class="an-fan" id="an-fan" role="listbox" aria-label="Series encontradas"></div>
+      <div class="an-pick" id="an-pick"></div>
+    </section>
+
+    <div class="an-pop" id="an-pop" role="dialog" aria-label="Episodio" hidden></div>
+  </main>
+
+  <!-- CABINA PRINCIPAL (visible en Cine; en Anime solo guarda el estado de los controles) -->
   <div class="cockpit" id="cockpit-grid">
 
     <!-- COLUMNA 1: PIPELINE ACTIVO (IZQUIERDA) -->
@@ -295,326 +631,88 @@
 
   </div>
 
-  <!-- VISTA DEDICADA YOUTUBE (OCULTA POR DEFECTO) -->
-  <div class="cockpit yt-cockpit" id="yt-stage" style="display: none;">
-    <!-- COLUMNA IZQUIERDA: Buscador dinámico y Lista de resultados -->
-    <div class="yt-search-col">
-      <div class="yt-hero-wrapper" id="yt-hero-wrapper">
-        <div class="yt-search-row-container">
-          <div class="yt-search-input-box">
-            <svg class="yt-search-ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor"
-              stroke-width="2">
-              <circle cx="11" cy="11" r="8"></circle>
-              <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            </svg>
-            <input type="text" class="search-input yt-input" id="yt-search-input"
-              placeholder="Buscar vídeo, canal, playlist o pegar URL de YouTube..." autocomplete="off">
-            <button class="yt-clear-btn" id="yt-clear-btn" style="display: none;">✕</button>
-          </div>
+  <!-- SECCIÓN YOUTUBE: LA LÍNEA (css/youtube.css + js/modules/youtube*.js) -->
+  <main class="yt is-waking" id="yt-stage" aria-label="YouTube" data-view="home" hidden>
+    <div class="yt-flood" id="yt-flood" aria-hidden="true" hidden></div>
+    <div class="yt-art" aria-hidden="true"><div class="yt-wall" id="yt-wall"></div><canvas class="yt-tone" id="yt-tone"></canvas></div>
+    <canvas class="yt-tube" id="yt-tube-back" aria-hidden="true"></canvas>
+    <canvas class="yt-tube is-front" id="yt-tube-front" aria-hidden="true"></canvas>
+    <input class="yt-q" id="yt-q" type="text" placeholder="Busca o pega un enlace" title="Atajo: /" aria-keyshortcuts="/" aria-label="Buscar en YouTube o pegar un enlace" autocomplete="off" spellcheck="false" maxlength="2048">
+    <p class="yt-sr" id="yt-live" role="status"></p>
 
-          <!-- CONMUTADOR FLUIDO VÍDEOS / LISTAS -->
-          <div class="chip-group yt-search-mode-switch" id="yt-search-mode-switch">
-            <div class="chip-glider"></div>
-            <button class="chip-btn active" data-search-mode="video">VÍDEOS</button>
-            <button class="chip-btn" data-search-mode="playlist">LISTAS</button>
-          </div>
+    <section class="yt-view" id="yt-home" data-view="home" aria-label="Inicio">
+      <div class="yt-rail" id="yt-rail-home"></div>
+      <div class="yt-under"><div class="yt-seg yt-kind" role="group" aria-label="Qué buscar"><button type="button" data-kind="video" aria-pressed="true">Vídeos</button><button type="button" data-kind="playlist" aria-pressed="false">Listas</button></div><span>Vídeos, canales, listas o cualquier enlace de YouTube</span></div>
+      <div class="yt-lately" id="yt-lately" hidden><h2>Lo último que has bajado</h2><div id="yt-lately-row"></div></div>
+    </section>
+
+    <section class="yt-view" id="yt-results" data-view="results" aria-label="Resultados" inert>
+      <div class="yt-top"><button class="yt-btn yt-back" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-close"/></svg>Borrar</button><div class="yt-seg yt-kind" role="group" aria-label="Qué buscar"><button type="button" data-kind="video" aria-pressed="true">Vídeos</button><button type="button" data-kind="playlist" aria-pressed="false">Listas</button></div></div>
+      <div class="yt-rail" id="yt-rail-results"></div>
+      <div class="yt-scroll"><div class="yt-grid" id="yt-grid"></div></div>
+    </section>
+
+    <section class="yt-view" id="yt-video" data-view="video" aria-labelledby="yt-title" inert>
+      <button class="yt-back" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-back"/></svg>Volver</button>
+      <div class="yt-main">
+        <div class="yt-screen" id="yt-screen" aria-hidden="true"></div>
+        <div class="yt-info">
+          <h2 class="yt-title" id="yt-title"></h2>
+          <button class="yt-who" id="yt-who" type="button" title="Ver sus vídeos"><span></span><small></small></button>
+          <p class="yt-facts" id="yt-facts"></p>
+          <div class="yt-choices"><div class="yt-seg" id="yt-format" role="group" aria-label="Qué guardar"><button type="button" data-format="video" aria-pressed="true">Vídeo</button><button type="button" data-format="audio" aria-pressed="false">Solo audio</button></div>
+            <button class="yt-btn" id="yt-cover" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-save"/></svg><span>Guardar portada</span></button></div>
         </div>
       </div>
-
-      <!-- TELÓN DE FONDO BLUR Y TUTORIAL YOUTUBE -->
-      <div class="yt-tutorial-backdrop" id="yt-tutorial-backdrop"></div>
-      <div class="welcome-card yt-welcome-card" id="yt-welcome-card" style="display: none;"></div>
-
-      <!-- LISTA DESPLEGABLE GRANDE CON ESTILO FLUIDO -->
-      <div class="yt-results-dock" id="yt-results-dock" style="display: none;">
-        <div class="yt-results-scroll" id="yt-results-list"></div>
+      <div class="yt-rail" id="yt-rail-video">
+        <div class="yt-frames" id="yt-frames" aria-hidden="true"></div>
+        <button class="yt-knob" id="yt-from" type="button" role="slider" aria-label="Inicio del recorte" aria-valuemin="0" hidden></button>
+        <button class="yt-knob" id="yt-to" type="button" role="slider" aria-label="Fin del recorte" aria-valuemin="0" hidden></button>
+        <input class="yt-time" id="yt-from-time" aria-label="Minuto de inicio" autocomplete="off" hidden><input class="yt-time" id="yt-to-time" aria-label="Minuto de fin" autocomplete="off" hidden>
       </div>
+      <div class="yt-bottom"><div class="yt-qs" id="yt-qualities" role="group" aria-label="Calidad"></div><div class="yt-pct" aria-hidden="true"></div><p class="yt-state" role="status"></p>
+        <button class="yt-btn yt-again" id="yt-video-again" type="button"></button><button class="yt-go" id="yt-video-go" type="button">Descargar</button></div>
+      <div class="yt-foot"><span class="yt-where"></span><button class="yt-change" type="button">Cambiar</button>
+        <label class="yt-switch"><input type="checkbox" checked>Abrir la carpeta al terminar</label><span class="yt-free"></span></div>
+    </section>
 
-      <!-- PANTALLA COMPLETA REDISEÑADA: VISTA DEL CANAL DE YOUTUBE (STUDIO SPATIAL) -->
-      <div class="yt-channel-view" id="yt-channel-view" style="display: none;">
-        <div class="yt-channel-top-bar" style="justify-content: space-between; gap: 12px;">
-          <button class="btn-channel-back" id="btn-channel-back" title="Volver a los resultados de búsqueda">
-            <span class="btn-back-arrow">←</span>
-            <span>VOLVER A BÚSQUEDA</span>
-          </button>
-          <div class="yt-internal-filter-box">
-            <input type="text" id="yt-channel-filter-input" class="search-input yt-mini-filter" placeholder="🔍 Filtrar vídeos en este canal...">
-          </div>
-        </div>
+    <section class="yt-view" id="yt-list" data-view="list" aria-labelledby="yt-list-title" inert>
+      <div class="yt-bar"><button class="yt-back" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-back"/></svg>Volver</button>
+        <div class="yt-tools" id="yt-list-tools"><input class="yt-field" id="yt-lq" type="text" placeholder="Filtra por título" aria-label="Filtrar los vídeos de la lista" autocomplete="off" spellcheck="false">
+          <button class="yt-btn" id="yt-all" type="button">Quitar todos</button><button class="yt-btn" id="yt-invert" type="button">Invertir</button><div class="yt-seg" id="yt-list-format" role="group" aria-label="Qué guardar"><button type="button" data-format="video" aria-pressed="true">Vídeo</button><button type="button" data-format="audio" aria-pressed="false">Solo audio</button></div></div></div>
+      <div class="yt-head"><div><h2 class="yt-title" id="yt-list-title"></h2><p id="yt-list-text"></p></div><div class="yt-deck" id="yt-deck" aria-hidden="true"></div></div>
+      <div class="yt-rail" id="yt-rail-list"></div>
+      <div class="yt-rows" id="yt-rows"></div>
+      <div class="yt-bottom"><div class="yt-qs" id="yt-list-qualities" role="group" aria-label="Calidad"></div><div class="yt-pct" aria-hidden="true"></div><p class="yt-state" role="status"></p>
+        <button class="yt-btn yt-again" id="yt-list-again" type="button"></button><button class="yt-go" id="yt-list-go" type="button">Descargar</button></div>
+      <div class="yt-foot"><span class="yt-where"></span><button class="yt-change" type="button">Cambiar</button>
+        <label class="yt-switch"><input type="checkbox" checked>Abrir la carpeta al terminar</label><span class="yt-free"></span></div>
+    </section>
 
-        <div class="yt-channel-loading-box" id="yt-channel-loading" style="display: none;">
-          <div class="yt-orbital-spinner"></div>
-          <span class="yt-loading-txt">SINCRONIZANDO CANAL Y CATÁLOGO...</span>
-        </div>
+    <section class="yt-view" id="yt-channel" data-view="channel" aria-labelledby="yt-ch-title" inert>
+      <button class="yt-back" type="button"><svg viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-back"/></svg>Volver</button>
+      <div class="yt-ch"><div class="yt-coin" id="yt-coin" aria-hidden="true"></div><div><h2 class="yt-title" id="yt-ch-title"></h2><p id="yt-ch-text"></p></div></div>
+      <input class="yt-field yt-cq" id="yt-cq" type="text" placeholder="Filtra los vídeos del canal" aria-label="Filtrar los vídeos del canal" autocomplete="off" spellcheck="false">
+      <div class="yt-rail" id="yt-rail-channel"></div>
+      <div class="yt-scroll"><div class="yt-grid" id="yt-ch-grid"></div></div>
+    </section>
 
-        <div class="yt-channel-content-scroll" id="yt-channel-content" style="display: none;">
-          <!-- CABECERA CINEMA HERO DEL CANAL -->
-          <div class="yt-channel-hero-card" id="yt-channel-hero">
-            <div class="yt-channel-banner" id="yt-channel-banner"></div>
-            <div class="yt-channel-identity-cluster">
-              <div class="yt-channel-avatar-box">
-                <img id="yt-channel-avatar-img" src="" alt="Avatar" style="display: block;">
-              </div>
-              <div class="yt-channel-meta-box">
-                <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;">
-                  <h2 class="yt-channel-name" id="yt-channel-name">Canal</h2>
-                  <div class="yt-channel-badges-row">
-                    <div class="yt-stat-pill" title="Suscriptores del canal">
-                      <span class="stat-pill-label">SUSCRIPTORES</span>
-                      <span class="stat-pill-val" id="yt-channel-subs">--</span>
-                    </div>
-                    <div class="yt-stat-pill" title="Vídeos cargados en vista">
-                      <span class="stat-pill-label">EN PANTALLA</span>
-                      <span class="stat-pill-val" id="yt-channel-loaded-count">0</span>
-                    </div>
-                  </div>
-                </div>
-                <div class="yt-channel-bio" id="yt-channel-bio"></div>
-              </div>
-            </div>
-          </div>
-
-          <!-- SECCIÓN DE VÍDEOS RECIENTES -->
-          <div class="yt-channel-videos-header" style="justify-content: space-between;">
-            <span class="box-header" style="border: none; margin: 0; padding: 0;">CATÁLOGO DEL CREADOR</span>
-            <span style="font-size: 10px; font-weight: 800; color: #64748b;">HAZ CLIC EN CUALQUIER VÍDEO PARA CONFIGURAR SU EXTRACCIÓN</span>
-          </div>
-
-          <div class="yt-channel-videos-grid" id="yt-channel-videos-grid"></div>
-
-          <!-- BOTÓN CARGAR MÁS -->
-          <div class="yt-channel-load-more-box" id="yt-channel-load-more-box">
-            <button class="btn-channel-load-more" id="btn-channel-load-more">
-              <span class="btn-load-more-spinner" id="spin-load-more" style="display: none;"></span>
-              <span id="txt-load-more">CARGAR MÁS VÍDEOS DEL CANAL ▾</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <!-- VISTA DE LISTA DE REPRODUCCIÓN (PLAYLIST SPLIT-DECK) -->
-      <div class="yt-channel-view" id="yt-playlist-view" style="display: none;">
-        <div class="yt-channel-top-bar" style="justify-content: space-between; flex-wrap: wrap; gap: 8px;">
-          <button class="btn-channel-back" id="btn-playlist-back" title="Volver a los resultados de búsqueda">
-            <span class="btn-back-arrow">←</span>
-            <span>VOLVER A BÚSQUEDA</span>
-          </button>
-          <div style="display: flex; align-items: center; gap: 8px; flex: 1; justify-content: flex-end;">
-            <input type="text" id="yt-playlist-filter-input" class="search-input yt-mini-filter" placeholder="🔍 Filtrar pista en la lista..." style="max-width: 210px;">
-            <button class="btn-neu" id="btn-playlist-invert" style="border-radius: 10px; font-size: 10.5px; padding: 6px 12px;" title="Invertir selección actual">⇄ INVERTIR</button>
-            <button class="btn-neu" id="btn-playlist-select-all" style="border-radius: 10px; font-size: 10.5px; padding: 6px 12px;">✕ DESMARCAR TODOS</button>
-            <button class="btn-neu" id="btn-playlist-toggle-panel" style="border-radius: 10px; font-size: 10.5px; padding: 6px 12px;">⚙ PANEL</button>
-          </div>
-        </div>
-
-        <div class="yt-channel-loading-box" id="yt-playlist-loading" style="display: none;">
-          <div class="yt-orbital-spinner"></div>
-          <span class="yt-loading-txt">EXTRAYENDO PISTAS DE LA PLAYLIST...</span>
-        </div>
-
-        <div class="yt-channel-content-scroll" id="yt-playlist-content" style="display: none;">
-          <div class="yt-playlist-header-card">
-            <div class="yt-playlist-thumb-container">
-              <img id="yt-playlist-thumb-img" src="" alt="Thumbnail" class="yt-playlist-main-thumb">
-            </div>
-            <div class="yt-playlist-header-details">
-              <span style="font-size: 9.5px; font-weight: 900; letter-spacing: 1.5px; color: var(--color-accent-1);">COLECCIÓN DE REPRODUCCIÓN</span>
-              <h2 class="yt-playlist-main-title" id="yt-playlist-title">Lista de Reproducción</h2>
-              <div class="yt-playlist-main-uploader" id="yt-playlist-uploader">Canal</div>
-              <div class="yt-channel-badges-row" style="margin-top: 4px;">
-                <div class="yt-stat-pill">
-                  <span class="stat-pill-label">PISTAS</span>
-                  <span class="stat-pill-val" id="yt-playlist-count">0 vídeos</span>
-                </div>
-                <div class="yt-stat-pill">
-                  <span class="stat-pill-label">DURACIÓN MARCADA</span>
-                  <span class="stat-pill-val" id="yt-playlist-total-duration">--:--</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div class="yt-channel-videos-header" style="justify-content: space-between; align-items: center;">
-            <span class="box-header" style="border: none; margin: 0; padding: 0;">PISTAS DE LA COLECCIÓN</span>
-            <span id="yt-playlist-selection-status" style="font-size: 11px; font-weight: 900; color: var(--color-accent-1);">0 SELECCIONADOS</span>
-          </div>
-
-          <div class="yt-playlist-rows-list" id="yt-playlist-videos-list"></div>
-        </div>
-      </div>
+    <p class="yt-say" id="yt-say" role="alert"></p>
+    <div class="yt-pill" id="yt-pill" hidden>
+      <button class="yt-pill-open" id="yt-pill-open" type="button"><b id="yt-pill-name"></b><span id="yt-pill-state"></span></button>
+      <button class="yt-btn" id="yt-pill-act" type="button"></button>
     </div>
+  </main>
 
-    <!-- COLUMNA DERECHA: Panel Inspector Studio (Opciones, Previa, Recorte y Descarga) -->
-    <div class="glass-box yt-sidebar-box" id="yt-sidebar-box">
-      <div class="glass-inner">
-        <div class="box-header" style="display: flex; justify-content: space-between; align-items: center;">
-          <span>STUDIO INSPECTOR</span>
-          <button class="yt-panel-toggle-btn" id="yt-btn-close-panel" title="Ocultar panel lateral">✕</button>
-        </div>
-
-        <!-- Previsualización con botón de Miniatura 4K y Badges flotantes -->
-        <div class="yt-preview-card">
-          <div class="yt-preview-media" id="yt-preview-media">
-            <img id="yt-preview-img" src alt="Thumbnail" style="display: none;">
-            <div class="yt-preview-overlay-badges" id="yt-preview-badges" style="display: none;">
-              <span class="yt-prev-pill" id="yt-prev-channel-badge">Canal</span>
-              <button class="yt-prev-save-thumb-btn" id="yt-btn-save-thumb" title="Descargar miniatura en máxima calidad (4K/HD)">🖼️ Portada 4K</button>
-            </div>
-            <div class="yt-preview-empty" id="yt-preview-empty">
-              <span>SELECCIONA UN VÍDEO</span>
-            </div>
-          </div>
-          <div class="yt-preview-meta">
-            <div class="yt-prev-title" id="yt-prev-title">Ningún vídeo activo</div>
-          </div>
-        </div>
-
-        <div class="settings-area" style="margin-top: 8px;">
-          <!-- Destino de descarga -->
-          <div>
-            <label class="section-label">DESTINO LOCAL</label>
-            <div style="display: flex; gap: 8px;">
-              <input type="text" class="search-input" id="yt-cfg-dir"
-                style="flex: 1; border-radius: 12px; padding: 8px 12px; font-size: 11px; text-align: left;" value
-                placeholder="Seleccionar carpeta de destino...">
-              <button class="btn-neu" id="yt-btn-browse" style="padding: 0 14px; border-radius: 12px;"
-                title="Buscar carpeta">📂</button>
-            </div>
-          </div>
-
-          <!-- Selector de formato -->
-          <div>
-            <label class="section-label">FORMATO DE SALIDA</label>
-            <div class="chip-group" id="yt-format-chips">
-              <div class="chip-glider"></div>
-              <button class="chip-btn active" data-format="video">VÍDEO (MP4)</button>
-              <button class="chip-btn" data-format="audio">AUDIO (MP3 320K)</button>
-            </div>
-          </div>
-
-          <!-- Selector de resolución con etiqueta dinámica de rango (SD / HD / FHD / ULTRA HD) -->
-          <div id="yt-res-group">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
-              <label class="section-label" style="margin-bottom: 0;">CALIDAD: <span id="yt-quality-tier-badge" style="color: var(--color-accent-1);">FULL HD 1080p</span></label>
-              <span class="yt-drag-hint">↔ DESLIZA</span>
-            </div>
-            <div class="chip-group yt-chips-resolutions" id="yt-res-chips">
-              <div class="chip-glider"></div>
-              <button class="chip-btn" data-res="min">MIN</button>
-              <button class="chip-btn" data-res="144">144p</button>
-              <button class="chip-btn" data-res="240">240p</button>
-              <button class="chip-btn" data-res="360">360p</button>
-              <button class="chip-btn" data-res="480">480p</button>
-              <button class="chip-btn" data-res="720">720p</button>
-              <button class="chip-btn active" data-res="1080">1080p</button>
-              <button class="chip-btn" data-res="1440">2K</button>
-              <button class="chip-btn" data-res="2160">4K</button>
-              <button class="chip-btn" data-res="max">MÁX</button>
-            </div>
-          </div>
-
-          <!-- NUEVA FUNCIÓN: RECORTE INTERACTIVO DE CLIPS CON SLIDER DUAL -->
-          <div class="yt-clip-trimmer-box" id="yt-clip-trimmer-box">
-            <div class="yt-clip-header" id="yt-clip-toggle-btn">
-              <div style="display: flex; align-items: center; gap: 6px;">
-                <span style="font-size: 10px; font-weight: 900; color: #e2e8f0; letter-spacing: 0.5px;">✂️ RECORTAR CLIP</span>
-                <span id="yt-clip-summary-pill" class="yt-clip-summary-pill">vídeo completo</span>
-              </div>
-              <span class="yt-clip-chevron" id="yt-clip-chevron">▾</span>
-            </div>
-
-            <div class="yt-clip-body" id="yt-clip-inputs-row" style="display: none;">
-              <!-- Barra deslizable doble (Inicio y Fin) -->
-              <div class="yt-clip-slider-wrap">
-                <div class="yt-clip-slider-track"></div>
-                <div class="yt-clip-slider-fill" id="yt-clip-slider-fill"></div>
-                <input type="range" id="yt-clip-range-start" class="yt-clip-range" min="0" max="100" value="0" step="1">
-                <input type="range" id="yt-clip-range-end" class="yt-clip-range" min="0" max="100" value="100" step="1">
-              </div>
-
-              <!-- Controles de tiempo validados MM:SS -->
-              <div class="yt-clip-time-controls">
-                <div class="yt-clip-time-field">
-                  <span class="yt-clip-field-lbl">INICIO</span>
-                  <input type="text" id="yt-clip-start" class="search-input yt-clip-input" value="00:00" maxlength="8" placeholder="00:00">
-                </div>
-                <span style="color: #64748b; font-weight: 900; font-size: 11px;">➔</span>
-                <div class="yt-clip-time-field">
-                  <span class="yt-clip-field-lbl">FIN</span>
-                  <input type="text" id="yt-clip-end" class="search-input yt-clip-input" value="00:00" maxlength="8" placeholder="02:15">
-                </div>
-                <button type="button" id="yt-clip-clear-btn" class="btn-neu yt-clip-reset-btn" title="Restaurar duración completa">↺</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- Toggle: Abrir carpeta al finalizar (YouTube) -->
-          <div class="toggle-card" id="yt-card-open-folder">
-            <span class="toggle-label">ABRIR CARPETA AL FINALIZAR</span>
-            <label class="switch-toggle">
-              <input type="checkbox" id="yt-cfg-open-folder" checked>
-              <span class="switch-slider"></span>
-            </label>
-          </div>
-
-          <!-- Botón de extracción con bifurcación elástica -->
-          <div class="mag-wrapper" style="margin-top: 10px;">
-            <div class="split-cluster" id="yt-split-cluster">
-              <button class="btn-god btn-split-main" id="yt-btn-download">
-                <span class="btn-god-txt" id="yt-btn-txt">DESCARGAR VÍDEO</span>
-              </button>
-              <button class="btn-split-cancel" id="yt-btn-cancel" title="Cancelar descarga activa">
-                <span>⏹ CANCELAR</span>
-              </button>
-            </div>
-          </div>
-
-          <!-- Barra de progreso de descarga YouTube -->
-          <div class="yt-download-progress-box" id="yt-dl-progress-box" style="display: none;">
-            <div class="yt-progress-meta">
-              <span class="yt-progress-status" id="yt-dl-status">Iniciando...</span>
-              <span id="yt-dl-speed">0% • 0 KB/s</span>
-            </div>
-            <div class="yt-progress-track">
-              <div class="yt-progress-bar" id="yt-dl-bar"></div>
-            </div>
-          </div>
-
-          <!-- Telemetría de disco compacta en YouTube -->
-          <div class="telemetry-card yt-telemetry-box" style="margin-top: 4px; padding: 6px 10px;">
-            <div style="display: flex; justify-content: space-between; font-size: 10px; font-weight: 800;">
-              <span id="yt-disk-drive-name">DISCO</span>
-              <span id="yt-disk-free-txt" style="color: var(--color-accent-1);">Calculando...</span>
-            </div>
-            <div class="disk-bar-track" style="height: 4px; margin-top: 3px;">
-              <div class="disk-bar-fill" id="yt-disk-bar-fill" style="width: 0%;"></div>
-            </div>
-          </div>
-        </div>
-
-      </div>
-    </div>
-  </div>
-
-  <!-- ========================================================
-       MODAL HUD FLOTANTE: TOUR DE YOUTUBE STUDIO
-       ======================================================== -->
-  <div class="modal-backdrop yt-tour-modal-backdrop" id="yt-tour-modal-backdrop">
-    <div class="modal-glass-card yt-tour-card-hud" id="yt-tour-card-hud">
-      <div class="modal-header">
-        <span class="modal-badge" id="yt-tour-step-badge">YOUTUBE STUDIO • PASO 1 DE 6</span>
-        <button class="modal-btn-close" id="yt-tour-btn-close" title="Cerrar (Esc)">✕</button>
-      </div>
-
-      <div class="yt-tour-interactive-stage" id="yt-tour-interactive-stage"></div>
-
-      <div class="yt-tour-text-block">
-        <h3 class="yt-tour-title" id="yt-tour-title">Título del paso</h3>
-        <p class="yt-tour-desc" id="yt-tour-desc">Descripción explicativa del paso actual.</p>
-      </div>
-
-      <div class="yt-tour-actions-row" id="yt-tour-actions-row"></div>
-    </div>
+  <!-- Tutorial de YouTube: la línea sale de la nota y rodea la pieza (js/modules/youtube_guide.js) -->
+  <div class="yg" id="yt-guide" hidden>
+    <svg class="yg-line" id="yg-line" aria-hidden="true"><path class="yg-shade" pathLength="1"/><path class="yg-body" pathLength="1"/><path class="yg-shine" pathLength="1"/></svg>
+    <section class="yg-card" id="yg-card" aria-labelledby="yg-title">
+      <div class="yg-say" id="yg-say" aria-live="polite"><h2 id="yg-title"></h2><p id="yg-text"></p></div>
+      <footer><span class="yg-track" aria-hidden="true"><i></i></span>
+        <button class="yt-btn" id="yg-next" type="button"></button>
+        <button class="yg-close" id="yg-close" type="button" aria-label="Cerrar el tutorial"><svg viewBox="0 0 20 20" aria-hidden="true"><use href="#ic-close"/></svg></button></footer>
+    </section>
   </div>
 
   <!-- MODAL HUD INTELIGENTE -->
@@ -635,6 +733,8 @@
             compatibilidad...</div>
         </div>
       </div>
+
+      <p class="modal-proposal-warning" id="modal-prop-warning" hidden></p>
 
       <div class="modal-actions" id="modal-initial-actions">
         <button class="modal-btn modal-btn-confirm" id="modal-btn-confirm">✔
@@ -668,7 +768,7 @@
           <div class="settings-icon-badge">⚙️</div>
           <div>
             <span class="settings-brand-title">AJUSTES</span>
-            <span class="settings-brand-sub">Aurion v1.2.0</span>
+            <span class="settings-brand-sub">Aurion v2.0.0</span>
           </div>
         </div>
         <div class="settings-nav-list">
@@ -966,18 +1066,27 @@
               </div>
               <h2>Aurion Desktop</h2>
               <div class="about-version-badge-wrap">
-                <span class="about-version-tag">Versión 1.2.0</span>
+                <span class="about-version-tag">Versión 2.0.0</span>
                 <span class="about-build-tag">BUILD ESTABLE</span>
               </div>
               <p>Centro multimedia ultrarrápido y modular para descargas directas de Anime, Películas y YouTube sin anuncios ni bloqueos.</p>
               
               <div class="about-update-action-cluster">
-                <button id="btn-manual-check-updates" class="btn-check-updates-god" title="Comprobar canal de GitHub Releases">
-                  <div class="update-btn-spinner" id="update-btn-spin"></div>
-                  <span class="update-btn-icon" id="update-btn-ico">🔄</span>
-                  <span class="update-btn-text" id="update-btn-txt">Buscar actualizaciones ahora</span>
-                </button>
-                <div class="update-status-feedback" id="update-status-feedback"></div>
+                <div class="update-status-feedback" id="up-status" role="status"></div>
+                <div class="about-update-buttons">
+                  <button id="up-check" class="btn-check-updates-god" type="button">Buscar actualizaciones</button>
+                  <button id="up-news" class="btn-check-updates-god" type="button">Ver novedades</button>
+                </div>
+                <div class="settings-row">
+                  <div class="settings-row-text">
+                    <strong>Actualizar automáticamente</strong>
+                    <span>Descarga las versiones nuevas en segundo plano y avisa antes de reiniciar.</span>
+                  </div>
+                  <label class="switch">
+                    <input type="checkbox" id="setting-chk-updates" checked>
+                    <span class="slider"></span>
+                  </label>
+                </div>
               </div>
 
               <div class="about-meta-footer">
@@ -1004,181 +1113,98 @@
     </div>
   </div>
 
-  <!-- MODAL DE ACTUALIZACIÓN FLUIDO -->
-  <div class="update-modal-overlay" id="update-modal-overlay">
-    <div class="update-modal-card" id="update-modal-card">
-      <div class="update-icon-wrapper">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"
-          stroke-linejoin="round">
-          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
-          <polyline points="7 10 12 15 17 10"></polyline>
-          <line x1="12" y1="15" x2="12" y2="3"></line>
-        </svg>
-      </div>
-      <h3 class="update-title" id="update-title">Actualización lista</h3>
-      <span class="update-badge" id="update-badge-version">v1.0.1</span>
-      <p class="update-desc" id="update-desc">Hay una versión más reciente de
-        Aurion con mejoras de rendimiento y correcciones.</p>
+  <!-- AVISO DE ACTUALIZACIÓN (css/updates.css + js/modules/updates.js) -->
+  <aside class="up up-toast" id="up-toast" role="status" aria-labelledby="up-toast-title" hidden>
+    <span class="up-toast-tab" id="up-toast-tab"></span>
+    <h3 id="up-toast-title"></h3>
+    <p id="up-toast-text"></p>
+    <div class="up-toast-bar"><i id="up-toast-fill"></i></div>
+    <footer>
+      <button class="up-btn" id="up-later" type="button"></button>
+      <button class="up-btn up-btn-solid" id="up-now" type="button"></button>
+    </footer>
+  </aside>
 
-      <div class="update-progress-container" id="update-progress-container">
-        <div class="update-progress-track">
-          <div class="update-progress-fill" id="update-progress-fill"></div>
+  <!-- ASISTENTE DE LA EXTENSIÓN (css/guide.css + js/modules/extension_setup.js) -->
+  <div class="ext-modal-overlay" id="ext-modal-overlay">
+    <div class="xt-card" role="dialog" aria-modal="true" aria-labelledby="xt-title">
+      <button class="xt-close" id="ext-modal-close" type="button" aria-label="Cerrar"><svg class="an-ic" aria-hidden="true"><use href="#ic-close"/></svg></button>
+
+      <!-- Un navegador en miniatura que hace antes cada paso -->
+      <div class="xt-stage" aria-hidden="true">
+        <div class="xt-window" id="xt-window" data-scene="pick">
+          <div class="xt-tabs"><i></i><i></i><i></i><span></span></div>
+          <div class="xt-address"><span class="xt-url" id="xt-url"></span></div>
+          <div class="xt-page">
+            <p class="xt-page-title">Extensiones</p>
+            <p class="xt-switch"><span>Modo de desarrollador</span><i></i></p>
+            <div class="xt-slot"></div>
+            <div class="xt-plugin"><img src="assets/icons/aurion.png" alt=""><b>Aurion</b><i></i></div>
+            <div class="xt-player"><svg viewBox="0 0 20 20"><path d="M6 4v12l10-6z"/></svg><p><i></i>Episodio 1<b>Enviar a Aurion</b></p></div>
+          </div>
+          <div class="xt-keys"><kbd>Ctrl</kbd><kbd>V</kbd><kbd>Enter</kbd></div>
         </div>
-        <div class="update-progress-text">
-          <span id="update-status-text">Descargando parche...</span>
-          <span id="update-pct-text">0%</span>
-        </div>
+        <div class="xt-folder"><i></i><span>extension</span></div>
+        <svg class="xt-pointer" viewBox="0 0 24 24"><path d="M5 2.5 19.5 14l-6.6.9L9.6 21z"/></svg>
       </div>
 
-      <div class="update-actions" id="update-actions">
-        <button class="btn-update-secondary" id="btn-update-later">Más
-          tarde</button>
-        <button class="btn-update-primary" id="btn-update-now">Actualizar
-          ahora</button>
+      <div class="xt-side">
+        <h2 id="xt-title">Conecta tu navegador</h2>
+
+        <div class="xt-pick" id="xt-pick">
+          <p class="xt-lead" id="xt-lead"></p>
+          <div class="xt-browsers" id="xt-browsers"></div>
+          <p class="xt-note" id="xt-old" hidden></p>
+          <p class="xt-note" id="xt-none" hidden>No encuentro ningún navegador compatible. Sirven Brave, Chrome, Edge, Opera, Vivaldi, Arc y Chromium. Firefox no.</p>
+        </div>
+
+        <ol class="xt-steps" id="xt-steps" hidden>
+          <li class="xt-step" data-step="address">
+            <h3>Entra en sus extensiones</h3>
+            <div class="xt-more-text"><p>He abierto <span data-xt-name></span> y la dirección ya está copiada. En su barra de direcciones, pulsa <kbd>Ctrl</kbd> <kbd>V</kbd> y <kbd>Enter</kbd>.</p>
+              <button class="xt-go" id="xt-arrived" type="button">Ya estoy dentro</button>
+              <button class="xt-link" id="xt-reopen" type="button">Abrirlo otra vez</button></div>
+          </li>
+          <li class="xt-step" data-step="switch">
+            <h3>Enciende el modo de desarrollador</h3>
+            <div class="xt-more-text"><p>Es un interruptor que está <span id="xt-switch-where"></span>. Hace falta porque la extensión viene con Aurion y no de una tienda.</p>
+              <button class="xt-go" id="xt-switched" type="button">Ya está encendido</button></div>
+          </li>
+          <li class="xt-step" data-step="drop">
+            <h3>Arrastra la extensión</h3>
+            <div class="xt-more-text">
+              <div class="xt-drag" id="xt-drag"><i aria-hidden="true"></i><b>Cógeme y suéltame en la página de <span data-xt-name></span></b></div>
+              <p class="xt-wait" role="status"><i></i><span id="xt-wait-text"></span></p>
+              <button class="xt-link" id="xt-refolder" type="button">Abrir la carpeta en Windows</button></div>
+          </li>
+        </ol>
+        <button class="xt-link" id="xt-back" type="button" hidden>Elegir otro navegador</button>
+
+        <div class="xt-done" id="xt-done" hidden>
+          <p class="xt-lead" role="status"><b><span data-xt-name></span> ya habla con Aurion.</b> Abre un episodio en cualquiera de las webs y dale al play: bajo el vídeo saldrá la barra para enviarlo. Las pestañas que ya tenías abiertas hay que recargarlas.</p>
+          <button class="xt-go" id="xt-finish" type="button">Empezar</button>
+          <button class="xt-link" id="xt-more" type="button">Ponerla en otro navegador</button>
+        </div>
       </div>
     </div>
   </div>
 
-  <!-- MODAL HUD: ASISTENTE DE EXTENSIÓN FLUIDO -->
-  <div class="ext-modal-overlay" id="ext-modal-overlay">
-    <div class="ext-modal-card" id="ext-modal-card">
-      <div class="ext-modal-header">
-        <div class="ext-badge">CONEXIÓN INSTANTÁNEA</div>
-        <button class="ext-close-btn" id="ext-modal-close">✕</button>
-      </div>
-
-      <h3 class="ext-modal-title">Instalar Extensión de Aurion</h3>
-
-      <!-- TRÍPTICO HORIZONTAL EQUILIBRADO Y PASO A PASO -->
-      <div class="ext-steps-triptych">
-        <!-- COLUMNA 1: NAVEGADOR Y RUTA -->
-        <div class="ext-step-card is-active-step" id="card-step-1">
-          <div class="ext-step-top">
-            <div class="ext-step-card-header">
-              <span class="ext-step-num">1</span>
-              <h4>Tu Navegador</h4>
-            </div>
-            <p class="ext-step-sub">Elige tu navegador habitual para copiar su ruta:</p>
-
-            <div class="ext-browser-selector" id="ext-browser-selector">
-              <button class="ext-browser-chip active" data-browser="brave" data-url="brave://extensions">
-                <span class="browser-icon">🦁</span>
-                <span>Brave</span>
-              </button>
-              <button class="ext-browser-chip" data-browser="chrome" data-url="chrome://extensions">
-                <span class="browser-icon">🌐</span>
-                <span>Chrome</span>
-              </button>
-              <button class="ext-browser-chip" data-browser="edge" data-url="edge://extensions">
-                <span class="browser-icon">🌊</span>
-                <span>Edge</span>
-              </button>
-              <button class="ext-browser-chip" data-browser="opera" data-url="opera://extensions">
-                <span class="browser-icon">⭕</span>
-                <span>Opera</span>
-              </button>
-              <button class="ext-browser-chip" data-browser="operagx" data-url="opera://extensions">
-                <span class="browser-icon">🎮</span>
-                <span>Opera GX</span>
-              </button>
-              <button class="ext-browser-chip" data-browser="vivaldi" data-url="vivaldi://extensions">
-                <span class="browser-icon">🔴</span>
-                <span>Vivaldi</span>
-              </button>
-              <button class="ext-browser-chip" data-browser="arc" data-url="arc://extensions">
-                <span class="browser-icon">🌈</span>
-                <span>Arc</span>
-              </button>
-              <button class="ext-browser-chip" data-browser="chromium" data-url="chrome://extensions">
-                <span class="browser-icon">⚙️</span>
-                <span>Chromium</span>
-              </button>
-            </div>
-
-            <div class="mock-browser-omnibox">
-              <span class="mock-lock-icon">🔒</span>
-              <div class="mock-url-input-track">
-                <span class="mock-url-text" id="mock-url-text">brave://extensions</span>
-                <span class="mock-cursor-caret">|</span>
-              </div>
-              <div class="mock-kbd-pill">Ctrl + V</div>
-            </div>
-            <div class="ext-step-instructions">
-              <span class="ext-card-tip">Pega con <b>Ctrl + V</b> y pulsa <b>Enter</b></span>
-              <span class="ext-fallback-notice">ℹ Si no tienes este navegador instalado, se abrirá tu navegador predeterminado.</span>
-            </div>
-          </div>
-
-          <button class="btn-step-action" id="btn-action-step-1">
-            <span>Copiar y abrir ventana ➔</span>
-          </button>
-        </div>
-
-        <!-- COLUMNA 2: MODO DESARROLLADOR -->
-        <div class="ext-step-card is-pending-step" id="card-step-2">
-          <div class="ext-step-top">
-            <div class="ext-step-card-header">
-              <span class="ext-step-num">2</span>
-              <h4>Modo Desarrollador</h4>
-            </div>
-            <p class="ext-step-sub">Enciende la palanca arriba a la derecha en la ventana:</p>
-
-            <div class="mock-browser-toggle-box">
-              <span class="mock-toggle-label">Modo de desarrollador</span>
-              <div class="mock-switch">
-                <div class="mock-switch-thumb"></div>
-              </div>
-              <div class="mock-cursor-hand">
-                <svg viewBox="0 0 24 24" width="22" height="22" fill="#ffffff" stroke="#000000" stroke-width="1.5">
-                  <path d="M4 3l7.5 17 2.5-6.5L20.5 11 4 3z"/>
-                </svg>
-              </div>
-            </div>
-            <span class="ext-card-tip">Permite cargar extensiones locales sin tienda</span>
-          </div>
-
-          <button class="btn-step-action" id="btn-action-step-2">
-            <span>Hecho, siguiente paso ➔</span>
-          </button>
-        </div>
-
-        <!-- COLUMNA 3: ARRASTRAR Y SOLTAR -->
-        <div class="ext-step-card is-pending-step" id="card-step-3">
-          <div class="ext-step-top">
-            <div class="ext-step-card-header">
-              <span class="ext-step-num">3</span>
-              <h4>Arrastra y Suelta</h4>
-            </div>
-            <p class="ext-step-sub">Suelta la carpeta que se abre dentro del navegador:</p>
-
-            <div class="mock-drag-drop-box">
-              <div class="mock-folder-pill">
-                <span>📁 extension</span>
-              </div>
-              <span class="mock-drag-arrow">➔</span>
-              <div class="mock-browser-drop-zone">
-                <span>🌐 Navegador</span>
-              </div>
-            </div>
-            <span class="ext-card-tip">¡Quedará instalada para siempre!</span>
-          </div>
-
-          <!-- Cluster de acción para el Paso 3 con transición fluida -->
-          <div class="ext-step-action-swap">
-            <button class="btn-step-action" id="btn-action-step-3">
-              <span>Abrir carpeta en Windows 📂</span>
-            </button>
-            <button class="btn-step-reopen" id="btn-reopen-folder" title="Vuelve a mostrar la carpeta en Windows">
-              <span>Reabrir carpeta 📂</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      <div class="ext-modal-actions is-hidden" id="ext-modal-actions-box">
-        <button class="btn-ext-primary" id="btn-ext-done">¡Todo listo, comenzar! 🚀</button>
-      </div>
-    </div>
+  <!-- TUTORIAL DE ANIME (css/guide.css + js/modules/anime_guide.js) -->
+  <div class="gd" id="an-guide" hidden>
+    <div class="gd-ring" id="gd-ring"></div>
+    <section class="gd-card" id="gd-card" aria-labelledby="gd-title">
+      <header><span class="gd-dots" id="gd-dots" aria-hidden="true"></span><span class="gd-count" id="gd-count"></span>
+        <button class="gd-close" id="gd-close" type="button" aria-label="Cerrar el tutorial"><svg class="an-ic" aria-hidden="true"><use href="#ic-close"/></svg></button></header>
+      <div class="gd-say" aria-live="polite"><h2 id="gd-title"></h2><p id="gd-text"></p></div>
+      <div class="gd-bar" id="gd-bar" aria-hidden="true"><i></i><span>Episodio 1</span><b>Enviar a Aurion</b></div>
+      <p class="gd-wait" id="gd-wait"><i></i><span id="gd-wait-text"></span></p>
+      <div class="gd-extras" id="gd-extras"></div>
+      <footer>
+        <button class="gd-btn" id="gd-prev" type="button">Atrás</button>
+        <button class="gd-btn" id="gd-next" type="button"></button>
+        <button class="gd-btn is-main" id="gd-do" type="button"></button>
+      </footer>
+    </section>
   </div>
 
   <!-- CURSOR VIRTUAL PARA DEMOS INTERACTIVAS -->
@@ -1205,14 +1231,35 @@
   </div>
 
   <!-- Tours guiados -->
-  <script src="js/tours/tour_anime.js"></script>
   <script src="js/tours/tour_cinema.js"></script>
-  <script src="js/tours/tour_youtube.js"></script>
 
   <!-- Módulos específicos -->
   <script src="js/animations.js"></script>
+  <script src="js/modules/youtube_kit.js"></script>
+  <script src="js/modules/youtube_tube.js"></script>
+  <script src="js/modules/youtube_line.js"></script>
+  <script src="js/modules/youtube_screen.js"></script>
+  <script src="js/modules/youtube_downloads.js"></script>
+  <script src="js/modules/youtube_browse.js"></script>
+  <script src="js/modules/youtube_video.js"></script>
+  <script src="js/modules/youtube_list.js"></script>
+  <script src="js/modules/youtube_guide.js"></script>
   <script src="js/modules/youtube.js"></script>
+  <script src="js/modules/tidy.js"></script>
   <script src="js/modules/settings.js"></script>
+  <script src="js/vendor/gsap.min.js"></script>
+  <script src="js/modules/companion.js"></script>
+  <script src="js/modules/extension_setup.js"></script>
+  <script src="js/modules/anime_library.js"></script>
+  <script src="js/modules/anime_motion.js"></script>
+  <script src="js/modules/anime_scenery.js"></script>
+  <script src="js/modules/anime_options.js"></script>
+  <script src="js/modules/anime_music.js"></script>
+  <script src="js/modules/anime_guide.js"></script>
+  <script src="js/modules/anime_saga.js"></script>
+  <script src="js/modules/anime_discover.js"></script>
+  <script src="js/modules/anime_calendar.js"></script>
+  <script src="js/modules/anime_view.js"></script>
   <script src="js/modules/anime.js"></script>
   <script src="js/modules/cinema.js"></script>
   <script src="js/modules/extension_bridge.js"></script>

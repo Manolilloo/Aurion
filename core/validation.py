@@ -16,7 +16,6 @@ def is_trusted_extension_origin(origin: str) -> bool:
 
 _MEDIA_ORIGIN_HOSTS = {
     "animeflv.net",
-    "animeonline.ninja",
     "jkanime.net",
     "tioanime.com",
     "monoschinos2.com",

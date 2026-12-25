@@ -1,0 +1,237 @@
+/* =========================================================
+   ANIME // PÁGINAS COMPLETAS: DESCUBRIR Y ESTRENOS
+   Papel, tinta y viñetas. Los colores salen de los de Anime (css/anime.css); en Descubrir,
+   de la portada del anime abierto, y cambian con él.
+   ========================================================= */
+@property --ad-light { syntax: "<color>"; inherits: true; initial-value: #e8c99a; }
+@property --ad-dark { syntax: "<color>"; inherits: true; initial-value: #5a2a22; }
+
+/* anime.css fija la letra en todos los elementos: aquí la hereda cada trozo de su título */
+.an :is(.ac-title, .ad-say h3, .an-door) :is(span, b) { font-family: inherit; }
+.an .an-door-leaf b { font-family: var(--an-display); }
+
+/* ---------- Botones de la cabecera de Anime ---------- */
+.an-doors { flex: none; display: flex; gap: 10px; margin-left: 14px; }
+.an .an-door { display: flex; align-items: center; gap: 11px; height: 46px; padding: 0 16px 0 10px; border-radius: var(--an-r-m); background: var(--an-raised); color: var(--an-text); font-weight: 700; font-size: 15px; white-space: nowrap; box-shadow: inset 0 1px 0 var(--an-hi), 0 3px 0 var(--an-edge), 0 8px 14px -4px var(--an-shade); transition: background-color .16s ease, transform .12s var(--an-out), box-shadow .12s var(--an-out); }
+.an .an-door:active { transform: translateY(3px); box-shadow: inset 0 1px 0 var(--an-hi), 0 0 0 var(--an-edge); }
+.an-door-strip { display: flex; gap: 3px; padding: 0 5px; }
+.an-door-strip i { width: 13px; height: 32px; border-radius: 3px; transform: skewX(-9deg); background: var(--an-paper) 50% 20% / auto 150%; transition: width .3s var(--an-out); }
+.an-door-strip i:nth-child(2) { width: 24px; }
+.an-door-leaf { display: grid; justify-items: center; align-content: start; width: 34px; height: 36px; overflow: hidden; border-radius: 7px; background: var(--an-paper); color: var(--an-ink); box-shadow: 0 2px 0 var(--an-paper-edge); transform-origin: 50% 0; transition: transform .3s var(--an-out); }
+.an-door-leaf small { width: 100%; background: var(--an-seal); color: var(--an-paper); font-size: 9.5px; line-height: 12px; text-align: center; text-transform: capitalize; }
+.an-door-leaf b { font: 400 18px/24px var(--an-display); }
+@media (hover: hover) and (pointer: fine) {
+  .an .an-door:hover { background: var(--an-raised-2); }
+  .an-door:hover .an-door-strip i { width: 13px; }
+  .an-door:hover .an-door-strip i:nth-child(3) { width: 24px; }
+  .an-door:hover .an-door-leaf { transform: rotate(-5deg) translateY(1px); }
+}
+.an:is(.is-searching, .is-saga) .an-doors { display: none; }
+@media (max-width: 1180px) { .an .an-door { padding: 0 10px; } .an-door > span:last-child { display: none; } }
+
+/* ---------- Lo común ---------- */
+.an > .ap { position: fixed; inset: 0; z-index: 30; display: grid; min-width: 0; min-height: 0; padding: 78px 44px 28px; overflow: hidden; }
+body.is-maximized .an > .ap { padding: 104px 64px 44px; }
+.an.has-page > :not(.ap, .an-drop) { visibility: hidden; transition: visibility 0s .5s; }
+.ap-head { display: flex; align-items: center; gap: 12px; min-height: 48px; }
+.ap-head h2 { font: 400 clamp(25px, 2.5vw, 38px)/1.2 var(--an-display); white-space: nowrap; }
+.an .ad-btn { min-height: 44px; padding: 0 18px; border-radius: 14px; font-weight: 700; font-size: 16px; white-space: nowrap; color: var(--ink); background: color-mix(in oklab, var(--ink) 11%, transparent); transition: background-color .16s ease, color .16s ease, transform .16s var(--an-out); }
+.an .ad-btn:active { transform: scale(.96); }
+.an .ad-btn:disabled { opacity: .4; }
+.an .ad-btn.is-main, .an .ad-btn[aria-pressed="true"] { background: var(--strong); color: var(--on-strong); }
+.an .ap-close { flex: none; width: 46px; height: 46px; display: grid; place-items: center; border-radius: 14px; color: var(--ink); background: color-mix(in oklab, var(--ink) 11%, transparent); transition: transform .3s var(--an-out), background-color .16s ease; }
+.ap-close .an-ic { width: 22px; height: 22px; stroke-width: 2.4; }
+.an .ap :focus-visible { outline: 3px solid var(--ink) !important; }
+@media (hover: hover) and (pointer: fine) {
+  .an .ad-btn:not(.is-main, [aria-pressed="true"], :disabled):hover, .an .ap-close:hover { background: color-mix(in oklab, var(--ink) 20%, transparent); }
+  .an .ad-btn.is-main:hover { filter: brightness(1.18); }
+  .an .ap-close:hover { transform: rotate(90deg); }
+}
+
+/* =========================================================
+   DESCUBRIR: página de manga con viñetas en diagonal
+   ========================================================= */
+.ad {
+  --ad-light: var(--an-light); --ad-dark: var(--an-dark);
+  --paper: oklch(from var(--ad-light) .9 min(c * 1.1, .085) h);
+  --ink: oklch(from var(--ad-dark) .2 min(c, .05) h);
+  --ad-seal: oklch(from var(--ad-dark) .38 min(c * 1.5, .13) h);
+  --strong: var(--ad-seal); --on-strong: var(--paper);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  color: var(--ink); background: var(--paper);
+  transition: --ad-light .6s ease, --ad-dark .6s ease;
+  animation: ap-in .56s var(--an-io) both;
+}
+.ad.is-leaving { animation: ap-out .46s var(--an-io) both; pointer-events: none; }
+@keyframes ap-in { from { clip-path: polygon(118% 0, 118% 0, 100% 100%, 100% 100%); } to { clip-path: polygon(-18% 0, 118% 0, 118% 100%, -36% 100%); } }
+@keyframes ap-out { from { clip-path: polygon(-18% 0, 118% 0, 100% 100%, -36% 100%); } to { clip-path: polygon(-18% 0, -18% 0, -36% 100%, -36% 100%); } }
+/* Trama de puntos que se abre desde una esquina */
+.ad::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle, color-mix(in oklab, var(--ad-seal) 34%, transparent) 34%, transparent 38%) 0 0 / 10px 10px; -webkit-mask: linear-gradient(330deg, #000, transparent 42%); mask: linear-gradient(330deg, #000, transparent 42%); }
+/* Líneas de velocidad: solo cuando la tira corre */
+.ad::after { content: ""; position: absolute; inset: 12% -10% 18%; opacity: calc(var(--rush, 0) * .55); pointer-events: none; background: repeating-linear-gradient(180deg, transparent 0 11px, var(--ink) 11px 12px, transparent 12px 27px, var(--ink) 27px 29.5px, transparent 29.5px 52px); -webkit-mask: linear-gradient(90deg, #000, transparent 24%, transparent 76%, #000); mask: linear-gradient(90deg, #000, transparent 24%, transparent 76%, #000); }
+.ad > * { position: relative; z-index: 1; }
+.ad .ap-close { margin-left: 0; }
+#ad-calendar { margin-left: auto; }
+.ad-views { display: flex; gap: 4px; margin-left: 14px; }
+.an .ad-views button { min-height: 44px; padding: 0 17px; border-radius: 14px; font-weight: 700; font-size: 16px; color: var(--ink); transition: background-color .16s ease, color .16s ease; }
+.an .ad-views button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+
+.ad-stage { margin: 26px -44px 0; min-height: 0; cursor: grab; touch-action: none; user-select: none; }
+body.is-maximized .ad-stage { margin-inline: -64px; }
+.ad-stage.is-dragging { cursor: grabbing; }
+.an .ad-stage:focus-visible { outline: none !important; }
+.ad-stage:focus-visible .ad-panel.is-open { box-shadow: 0 0 0 4px var(--ink), 0 0 0 9px var(--paper), 0 0 0 12px var(--ink); }
+.ad-strip { position: absolute; inset: 0; }
+.ad-panel { position: absolute; top: 0; left: 0; height: 100%; overflow: hidden; border-radius: 15px; background: var(--tone, var(--ad-seal)); box-shadow: 0 0 0 4px var(--ink); will-change: transform, width; contain: strict; }
+.ad-in { position: absolute; inset: 0; }
+.ad-panel img { position: absolute; top: 0; left: 0; aspect-ratio: .707; max-width: none; object-fit: cover; opacity: 0; transition: opacity .3s ease; will-change: transform; }
+.ad-panel.is-loaded img { opacity: 1; }
+/* Cerradas, las viñetas son de una tinta; al abrirse recuperan el color */
+.ad-tone { position: absolute; inset: 0 -110%; background: var(--ad-seal); mix-blend-mode: color; }
+.ad-panel::after { content: ""; position: absolute; inset: 0; background: radial-gradient(circle, color-mix(in oklab, var(--ink) 60%, transparent) 30%, transparent 34%) 0 0 / 5px 5px; opacity: .5; transition: opacity .3s ease; }
+.ad-panel.is-open::after { opacity: 0; }
+.ad-panel.is-blank { background: color-mix(in oklab, var(--ink) 16%, var(--paper)); }
+.ad-panel.is-blank .ad-tone { display: none; }
+.ad[data-state="loading"] .ad-panel { animation: ad-wait 1s ease-in-out infinite alternate; }
+@keyframes ad-wait { to { background: color-mix(in oklab, var(--ink) 34%, var(--paper)); } }
+.ad-panel.is-ghost { z-index: 3; }
+
+/* Bocadillo: el motivo, dicho por la viñeta */
+.ad-bubble { position: absolute; z-index: 4; left: calc(var(--bubble-x) - 74px); top: 22px; max-width: 250px; padding: 15px 24px 17px; border-radius: 50% / 46%; background: oklch(.985 .008 90); color: oklch(.2 .02 60); box-shadow: 0 0 0 3.5px var(--ink); text-align: center; line-height: 1.22; pointer-events: none; transform-origin: 0 100%; transition: opacity .12s ease, scale .12s ease; animation: ad-say .42s var(--an-out) both; }
+.ad-bubble::before, .ad-bubble::after { content: ""; position: absolute; left: 15%; bottom: -19px; width: 30px; height: 30px; background: var(--ink); clip-path: polygon(24% 0, 100% 0, 0 100%); }
+.ad-bubble::after { left: calc(15% + 5px); bottom: -10px; width: 22px; height: 23px; background: inherit; }
+.ad-bubble span { display: block; font-size: 15px; font-weight: 500; }
+.ad-bubble b { display: block; font-size: 17px; font-weight: 700; text-wrap: balance; overflow-wrap: anywhere; }
+@keyframes ad-say { from { opacity: 0; scale: .5; } 60% { scale: 1.06; } }
+.ad.is-moving .ad-bubble { opacity: 0; scale: .8; animation: none; }
+
+.ad-info { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 34px; min-height: 164px; padding-top: 24px; transition: opacity .14s ease; }
+.ad.is-moving .ad-info { opacity: 0; }
+.ad[data-state="loading"] .ad-info { opacity: 1; }
+.ad-say h3 { font: 400 clamp(34px, 4vw, 66px)/1.1 var(--an-display); text-wrap: balance; }
+.ad-say h3[data-size="m"] { font-size: clamp(27px, 2.9vw, 48px); }
+.ad-say h3[data-size="s"] { font-size: clamp(21px, 2.1vw, 34px); }
+.ad-word { display: inline-block; overflow: hidden; vertical-align: top; padding: .02em .04em .1em; margin: -.02em -.04em -.1em; max-width: 100%; }
+.ad-word > span { display: inline-block; max-width: 100%; overflow-wrap: anywhere; animation: ad-word .5s var(--an-out) both; animation-delay: calc(var(--n) * 32ms); }
+@keyframes ad-word { from { transform: translateY(108%) skewX(-9deg); } }
+.ad-facts { display: flex; flex-wrap: wrap; gap: 4px 28px; margin: 12px 0 0; }
+.ad-facts dt { display: inline; font-size: 16px; }
+.ad-facts dd { display: inline; margin: 0 0 0 7px; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.ad-facts p { font-size: 17px; }
+.ad-side { display: grid; justify-items: end; gap: 10px; }
+.ad-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.ad-actions p { flex-basis: 100%; text-align: right; font-weight: 500; }
+.an .ad-actions .ad-btn { min-height: 52px; padding: 0 24px; font-size: 17px; }
+.an .ad-undo { min-height: 34px; font-weight: 500; color: var(--ink); }
+.ad-undo b { text-decoration: underline; text-underline-offset: 3px; }
+
+@media (max-width: 1100px), (max-aspect-ratio: 1/1) {
+  .ad-info { grid-template-columns: minmax(0, 1fr); gap: 14px; min-height: 206px; align-content: start; }
+  .ad-side { justify-items: start; grid-auto-flow: column; align-items: center; justify-content: start; gap: 16px; }
+  .ad-actions { justify-content: flex-start; }
+  .ad-actions p { text-align: left; }
+}
+@media (max-height: 720px) { .ad-stage { margin-top: 18px; } .ad-info { padding-top: 14px; } .an > .ap { padding-bottom: 20px; } }
+
+/* =========================================================
+   ESTRENOS: el mes en viñetas y el taco de hojas del día
+   ========================================================= */
+.ac {
+  --paper: var(--an-paper); --ink: var(--an-text); --strong: var(--an-paper); --on-strong: var(--an-ink);
+  grid-template: "head head" auto "pad month" minmax(0, 1fr) / clamp(290px, 27vw, 430px) minmax(0, 1fr); gap: 18px 38px;
+  background: var(--an-room); color: var(--an-text);
+  animation: ap-in .56s var(--an-io) both;
+}
+.ac.is-leaving { animation: ap-out .38s var(--an-io) both; pointer-events: none; }
+.ac::before { content: ""; position: absolute; inset: 0; background: radial-gradient(circle, color-mix(in oklab, var(--an-paper) 20%, transparent) 32%, transparent 36%) 0 0 / 11px 11px; -webkit-mask: linear-gradient(155deg, #000, transparent 38%); mask: linear-gradient(155deg, #000, transparent 38%); }
+.ac > * { position: relative; }
+.ac .ap-head { grid-area: head; }
+.ac-title { display: flex; align-items: baseline; gap: 12px; }
+.ac-title b { font-weight: 400; color: var(--an-paper-fill); }
+.ac-nav { display: flex; align-items: center; gap: 6px; }
+.an .ac-nav > button:not(.ad-btn) { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 14px; background: color-mix(in oklab, var(--ink) 11%, transparent); transition: background-color .16s ease, transform .16s var(--an-out); }
+.an .ac-nav > button:not(.ad-btn):active { transform: scale(.92); }
+.an .ac-nav > button:not(.ad-btn):hover { background: color-mix(in oklab, var(--ink) 20%, transparent); }
+#ac-prev .an-ic { rotate: 180deg; }
+.ac-count { margin: 0 auto 0 8px; color: var(--an-soft); font-size: 16px; font-weight: 500; white-space: nowrap; }
+
+/* Taco: los cantos que asoman debajo son los días que le quedan al mes */
+.ac-pad { grid-area: pad; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); border-radius: 20px; background: var(--an-paper); color: var(--an-ink); box-shadow: inset 0 1.5px 0 oklch(1 0 0 / .6), 0 26px 40px -14px oklch(0 0 0 / .8); margin-bottom: 16px; }
+.ac-pad::after { content: ""; position: absolute; z-index: -1; left: 5px; right: 5px; bottom: calc(var(--left, 10) * -.5px); height: 40px; border-radius: 0 0 20px 20px; background: repeating-linear-gradient(180deg, var(--an-paper-edge) 0 1px, var(--an-paper) 1px 2.5px); transition: bottom .3s var(--an-out); }
+.ac-leaves { position: relative; z-index: 2; perspective: 900px; display: grid; }
+.ac-leaf { grid-area: 1 / 1; display: grid; grid-template: "month when" auto "num num" auto "day day" auto / 1fr auto; align-items: center; padding: 15px 22px 13px; border-radius: 20px 20px 0 0; background: var(--an-paper); transform-origin: 50% 0; box-shadow: 0 3px 0 -1px color-mix(in oklab, var(--an-ink) 24%, transparent); }
+.ac-leaf-month { grid-area: month; font-weight: 700; font-size: 17px; }
+.ac-leaf-when { grid-area: when; padding: 4px 12px 5px; border-radius: 10px; background: color-mix(in oklab, var(--an-ink) 13%, transparent); font-weight: 700; font-size: 14.5px; }
+.ac-leaf.is-today .ac-leaf-when { background: var(--an-seal); color: var(--an-paper); }
+.ac-leaf-num { grid-area: num; justify-self: center; font: 400 clamp(84px, 17vh, 168px)/1.02 var(--an-display); letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.ac-leaf.is-today .ac-leaf-num { color: var(--an-seal); }
+.ac-leaf-day { grid-area: day; justify-self: center; font: 400 21px/1.3 var(--an-display); }
+
+.ac-list { min-height: 0; overflow: hidden auto; padding: 6px 12px 16px; border-radius: 0 0 20px 20px; scrollbar-width: thin; scrollbar-color: color-mix(in oklab, var(--an-ink) 34%, transparent) transparent; }
+.ac-group h3 { position: sticky; top: -6px; z-index: 1; padding: 11px 10px 6px; background: var(--an-paper); font: 400 16px/1.3 var(--an-display); }
+.ac-row { width: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 13px; padding: 7px 10px; border-radius: 14px; text-align: left; transition: background-color .16s ease; animation: ac-row .36s var(--an-out) both; }
+@keyframes ac-row { from { opacity: 0; transform: translateX(-16px); } }
+.ac-row img { width: 54px; height: 76px; object-fit: cover; border-radius: 8px; background: color-mix(in oklab, var(--an-ink) 18%, transparent); }
+.ac-row.is-episode img { width: 38px; height: 48px; border-radius: 7px; }
+.ac-row-text { min-width: 0; display: grid; gap: 2px; line-height: 1.28; }
+.ac-row-text b { font-size: 16px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.ac-row-text span { font-size: 14.5px; font-weight: 500; color: var(--an-ink-soft); }
+.ac-row-text .ac-row-warn { color: var(--an-seal); font-weight: 700; }
+.ac-row-side { display: grid; justify-items: end; gap: 4px; font-variant-numeric: tabular-nums; }
+.ac-row-side time { font-weight: 700; font-size: 15px; }
+.ac-row-side em { padding: 1px 8px 2px; border-radius: 7px; background: var(--an-seal); color: var(--an-paper); font-style: normal; font-weight: 700; font-size: 13px; }
+.an .ac-pad :focus-visible { outline-color: var(--an-ink) !important; outline-offset: -2px !important; }
+.ac-note { padding: 12px 10px; font-weight: 500; color: var(--an-ink-soft); }
+@media (hover: hover) and (pointer: fine) { .an button.ac-row:hover { background: color-mix(in oklab, var(--an-ink) 11%, transparent); } }
+
+.ac-month { grid-area: month; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 9px; }
+.ac-week { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 9px; color: var(--an-soft); font-weight: 700; font-size: 14.5px; }
+.ac-week span { padding-left: 4px; }
+.ac-grid { min-height: 0; display: grid; grid-template: repeat(var(--weeks, 5), minmax(0, 1fr)) / repeat(7, minmax(0, 1fr)); gap: 9px; perspective: 1500px; }
+.an .ac-day { position: relative; min-width: 0; min-height: 0; border-radius: 14px; background: color-mix(in oklab, var(--an-raised) 82%, transparent); box-shadow: inset 0 1px 0 var(--an-hi); transition: scale .28s var(--an-out), box-shadow .2s ease; animation: ac-turn .5s var(--an-out) both; animation-delay: calc(var(--n) * 19ms); }
+@keyframes ac-turn { from { opacity: 0; transform: translateX(46px) rotateY(-52deg); } }
+.ac-grid[data-way="-1"] .ac-day { animation-name: ac-turn-back; }
+@keyframes ac-turn-back { from { opacity: 0; transform: translateX(-46px) rotateY(52deg); } }
+.ac-art { position: absolute; inset: 0; overflow: hidden; border-radius: inherit; }
+.ac-slice { position: absolute; inset: 0; animation: ac-art .5s ease both; }
+.ac-slice + .ac-slice { box-shadow: none; }
+@keyframes ac-art { from { opacity: 0; } }
+.ac-slice img { position: absolute; top: 0; height: 100%; object-fit: cover; object-position: 50% 22%; transition: scale .5s var(--an-out); }
+/* Sombra para que el número se lea sobre cualquier portada */
+.ac-day.has-art .ac-art::after { content: ""; position: absolute; inset: 0; background: linear-gradient(152deg, oklch(from var(--an-room) .12 c h / .92), oklch(from var(--an-room) .12 c h / .45) 27%, transparent 48%); }
+.ac-num { position: absolute; left: 10px; top: 6px; font: 400 clamp(17px, 1.85vw, 29px)/1.2 var(--an-display); font-variant-numeric: tabular-nums; color: var(--an-soft); }
+.ac-day.has-art .ac-num { color: oklch(1 0 0); }
+.ac-more { position: absolute; right: 7px; bottom: 7px; padding: 1px 8px 2px; border-radius: 8px; background: var(--an-paper); color: var(--an-ink); font-weight: 700; font-size: 14px; font-variant-numeric: tabular-nums; }
+.ac-mine { position: absolute; right: 9px; top: 10px; width: 13px; height: 13px; border-radius: 50%; background: var(--an-paper); box-shadow: 0 0 0 3px var(--an-room); }
+.ac-day.is-past .ac-art { opacity: .42; filter: saturate(.35); }
+.ac-day.is-today { background: var(--an-paper) !important; box-shadow: 0 0 0 4px var(--an-paper) !important; }
+.ac-day.is-today .ac-num { left: 0; top: 0; padding: 4px 11px 5px; border-radius: 12px 0 12px 0; background: var(--an-paper); color: var(--an-seal); }
+.ac-day.is-picked { z-index: 2; scale: 1.07; box-shadow: 0 0 0 4px var(--an-text), 0 18px 26px -8px oklch(0 0 0 / .85) !important; }
+.ac-day.is-today.is-picked { box-shadow: 0 0 0 4px var(--an-paper), 0 0 0 7px var(--an-seal), 0 18px 26px -8px oklch(0 0 0 / .85) !important; }
+@media (hover: hover) and (pointer: fine) { .ac-day:not(.is-picked):hover { z-index: 1; scale: 1.035; } .ac-day:hover .ac-slice img { scale: 1.09; } }
+.ac-count i { display: inline-block; width: 11px; height: 11px; margin: 0 7px 0 16px; border-radius: 50%; background: var(--an-paper); }
+.ac[data-state="loading"] .ac-count { visibility: hidden; }
+.ac-error { display: none; }
+.ac[data-state="error"] .ac-error { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 16px; font-size: 18px; font-weight: 700; background: color-mix(in oklab, var(--an-room) 80%, transparent); }
+
+@media (max-aspect-ratio: 1/1) {
+  .ac { grid-template: "head" auto "month" minmax(0, 1fr) "pad" minmax(0, 1fr) / minmax(0, 1fr); gap: 16px; }
+  .ac-pad { grid-template: minmax(0, 1fr) / 260px minmax(0, 1fr); }
+  .ac-leaf { border-radius: 20px 0 0 20px; align-content: center; height: 100%; box-shadow: 3px 0 0 -1px color-mix(in oklab, var(--an-ink) 24%, transparent); }
+  .ac-leaf-when { justify-self: end; }
+  .ac-leaf-num { font-size: 104px; }
+}
+@media (max-width: 1100px) {
+  .an > .ap { padding-inline: 26px; }
+  .ad-stage { margin-inline: -26px; }
+  .ac { column-gap: 22px; }
+  .ac-grid, .ac-week, .ac-month { gap: 6px; }
+  .an .ap-head .ad-btn, .an .ad-views button { padding: 0 13px; font-size: 15px; }
+  .ac-num { left: 7px; top: 4px; }
+  .ac-title { gap: 8px; }
+}
+@media (max-width: 1100px) and (min-aspect-ratio: 1/1) { .ac-count { font-size: 0; } .ac-row-side em { font-size: 12px; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ap, .ap *, .an-door, .an-door * { animation: none !important; transition: none !important; }
+}

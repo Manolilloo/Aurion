@@ -21,13 +21,17 @@ function safeAurionBackground(value) {
   return imageUrl ? `url("${imageUrl}")` : 'none';
 }
 
+// `search` abre la búsqueda del sitio con el título en {q}; `drop` son los signos que ese sitio no admite
+// `note` va bajo el nombre, `about` lo explica al señalar el sitio y `tone` tiñe su burbuja
 const portalData = {
   anime: [
-    { id: 'FLV', title: 'AnimeFLV', url: 'https://www3.animeflv.net/', icon: 'assets/icons/animeflv.png' },
-    { id: 'JK', title: 'JKAnime', url: 'https://jkanime.net/', icon: 'assets/icons/jkanime.png' },
-    { id: 'AON', title: 'AnimeOnlineNinja', url: 'https://ww3.animeonline.ninja/', icon: 'assets/icons/animeonlineninja.png' },
-    { id: 'TIO', title: 'TioAnime', url: 'https://tioanime.com/', icon: '' },
-    { id: 'MC', title: 'Monoschinos', url: 'https://monoschinos2.com/', icon: '' }
+    { id: 'VA', title: 'VerAnime', url: 'https://veranime.ninja/', search: 'https://veranime.ninja/?s={q}', note: 'Latino y castellano', about: 'Audio latino y castellano', tone: '#d8432f', icon: 'assets/icons/veranime.png' },
+    { id: 'JK', title: 'JKAnime', url: 'https://jkanime.net/', search: 'https://jkanime.net/buscar?q={q}', drop: '/', note: 'Subtitulado', about: 'Subtitulado en español', tone: '#3f8be0', icon: 'assets/icons/jkanime.png' },
+    { id: 'TIO', title: 'TioAnime', url: 'https://tioanime.com/', search: 'https://tioanime.com/directorio?q={q}', drop: '/;?', note: 'Subtitulado', about: 'Subtitulado en español', tone: '#e8b21a', icon: 'assets/icons/tioanime.png' },
+    { id: 'MC', title: 'Monoschinos', url: 'https://monoschinos.st/', search: 'https://monoschinos.st/buscar?q={q}', note: 'Subtitulado', about: 'Subtitulado en español', tone: '#e3342f', icon: 'assets/icons/monoschinos.png' },
+    { id: 'FLV', title: 'AnimeFLV', url: 'https://www3.animeflv.net/', search: 'https://www3.animeflv.net/browse?q={q}', note: 'Subtitulado', about: 'Subtitulado en español', tone: '#f08a24', icon: 'assets/icons/animeflv.png' },
+    { id: 'CR', title: 'Crunchyroll', url: 'https://www.crunchyroll.com/es-es/', search: 'https://www.crunchyroll.com/es-es/search?q={q}', note: 'Oficial', about: 'Oficial, solo para ver', tone: '#ff6a13', icon: 'assets/icons/crunchyroll.png' },
+    { id: 'JW', title: 'JustWatch', url: 'https://www.justwatch.com/es', search: 'https://www.justwatch.com/es/buscar?q={q}', note: 'Oficiales', about: 'Dice qué plataformas oficiales la tienen', tone: '#d9b13b', icon: 'assets/icons/justwatch.png' }
   ],
   movie: [
     { id: 'PP', title: 'PelisPlus', url: 'https://pelisplushd.bz/', icon: 'assets/icons/pelisplus.png' },
@@ -76,13 +80,10 @@ const modeStates = window.modeStates = {
     queue: []
   },
   youtube: {
-    query: '',
     dir: '',
     format: 'video',
     res: '1080',
-    openFolder: true,
-    selectedVideo: null,
-    results: []
+    openFolder: true
   }
 };
 
@@ -101,19 +102,15 @@ function pyCall(func, ...args) {
 // Justo aquí debajo, fuera de la función:
 window.pyCall = pyCall;
 
-window.openExtensionModal = function(e) {
-  if (e) {
-    e.preventDefault();
-    e.stopPropagation();
-  }
-  if (typeof playSynth === 'function') playSynth('click');
-  if (typeof window.initAndOpenExtensionHelper === 'function') {
-    window.initAndOpenExtensionHelper();
-  } else {
-    const modal = document.getElementById('ext-modal-overlay');
-    if (modal) modal.classList.add('active');
-  }
-};
+// La sección Anime tiene vista propia (js/modules/anime_view.js). Este aviso le indica
+// qué parte del estado ha cambiado; la vista agrupa los avisos y pinta una vez por frame.
+function notifyAnimeView(part, detail) {
+  window.AnimeView?.notify?.(part, detail);
+}
+
+// Hasta que config.json no está cargado no se guarda nada: aplicar los ajustes durante el
+// arranque llamaba a saveCurrentState() con los campos vacíos y podía borrar la carpeta elegida.
+let isConfigHydrated = false;
 
 window.updateChipGlider = updateChipGlider;
 window.refreshAllGliders = refreshAllGliders;
@@ -171,6 +168,7 @@ async function updateDiskTelemetry(path) {
   if (!path) return;
   const data = await pyCall('get_disk_space', path);
   if (!data) return;
+  notifyAnimeView('disk', data);
 
   // Telemetría cabina Anime/Cine
   const driveEl = document.getElementById('disk-drive-name');
@@ -180,15 +178,6 @@ async function updateDiskTelemetry(path) {
   if (driveEl) driveEl.innerText = `${data.drive} DISCO`;
   if (freeEl) freeEl.innerText = `${data.free_gb} GB Libres / ${data.total_gb} GB`;
   if (fillEl) fillEl.style.width = `${data.percent_used}%`;
-
-  // Telemetría panel lateral YouTube
-  const ytDriveEl = document.getElementById('yt-disk-drive-name');
-  const ytFreeEl = document.getElementById('yt-disk-free-txt');
-  const ytFillEl = document.getElementById('yt-disk-bar-fill');
-
-  if (ytDriveEl) ytDriveEl.innerText = `${data.drive} DISCO`;
-  if (ytFreeEl) ytFreeEl.innerText = `${data.free_gb} GB Libres / ${data.total_gb} GB`;
-  if (ytFillEl) ytFillEl.style.width = `${data.percent_used}%`;
 }
 
 // 3. GLIDERS DESLIZANTES PROTEGIDOS
@@ -329,24 +318,10 @@ function updateSingleSeasonState(seasonNum) {
 
 // 6. PERSISTENCIA
 function saveCurrentState() {
-  if (currentMode === 'youtube') {
-    const ytDirInput = document.getElementById('yt-cfg-dir');
-    const ytCfgOpen = document.getElementById('yt-cfg-open-folder');
-    if (ytDirInput) modeStates.youtube.dir = ytDirInput.value;
-    if (ytCfgOpen) modeStates.youtube.openFolder = ytCfgOpen.checked;
+  if (!isConfigHydrated) return;
+  if (currentMode === 'youtube') return; // guarda lo suyo en js/modules/youtube.js
 
-    pyCall('save_config', {
-      active_mode: 'youtube',
-      youtube: {
-        dir: modeStates.youtube.dir,
-        format: modeStates.youtube.format || 'video',
-        res: modeStates.youtube.res || '1080',
-        open_folder: modeStates.youtube.openFolder
-      }
-    });
-    return;
-  }
-
+  notifyAnimeView('config');
   const state = modeStates[currentMode];
   const sInput = document.getElementById('search-input');
   const pInput = document.getElementById('cfg-prefix');
@@ -388,6 +363,7 @@ function formatBytes(bytes) {
 }
 
 function updateTotalQueueSize() {
+  notifyAnimeView('queue');
   const currentQueue = modeStates[currentMode].queue || [];
   let totalBytes = 0;
 
@@ -660,10 +636,8 @@ function setAppMode(mode, save = true) {
 
   const animeOpt = document.getElementById('mode-anime');
   const movieOpt = document.getElementById('mode-movie');
-  const ytOpt = document.getElementById('mode-youtube');
   const sInput = document.getElementById('search-input');
   const cockpitGrid = document.getElementById('cockpit-grid');
-  const ytStage = document.getElementById('yt-stage');
 
   document.body.classList.remove('mode-anime', 'mode-movie', 'mode-youtube');
   document.body.classList.add(`mode-${mode}`);
@@ -687,92 +661,15 @@ function setAppMode(mode, save = true) {
 
   if (mode === 'youtube') {
     if (cockpitGrid) cockpitGrid.style.display = 'none';
-    if (ytStage) ytStage.style.display = 'flex';
-
-    // Disparar aviso gigante EXCLUSIVAMENTE si es usuario con cero datos
-    setTimeout(() => {
-      if (typeof window.triggerYtTourWelcomeIfVirginUser === 'function') {
-        window.triggerYtTourWelcomeIfVirginUser();
-      }
-    }, 200);
-
     document.body.classList.add('workspace-open');
     const welcomeCard = document.getElementById('welcome-card');
     if (welcomeCard) welcomeCard.style.display = 'none';
     const welcomeGuides = document.getElementById('welcome-guides');
     if (welcomeGuides) welcomeGuides.style.display = 'none';
-    const ytBackdrop = document.getElementById('yt-tutorial-backdrop');
-    if (ytBackdrop) ytBackdrop.classList.remove('active');
-    const ytCard = document.getElementById('yt-welcome-card');
-    if (ytCard) ytCard.style.display = 'none';
-
-    document.body.classList.remove('yt-has-selection');
-    document.querySelectorAll('.yt-video-card').forEach(c => c.classList.remove('selected', 'kb-focused'));
-    modeStates.youtube.selectedVideo = null;
-
-    const pImg = document.getElementById('yt-preview-img');
-    const pEmpty = document.getElementById('yt-preview-empty');
-    const pTitle = document.getElementById('yt-prev-title');
-    const pChannel = document.getElementById('yt-prev-channel');
-    const btnDownload = document.getElementById('yt-btn-download');
-
-    if (pImg) { pImg.src = ''; pImg.style.display = 'none'; }
-    if (pEmpty) pEmpty.style.display = 'flex';
-    if (pTitle) pTitle.innerText = 'Ningún vídeo activo';
-    if (pChannel) pChannel.innerText = 'Canal --';
-    if (btnDownload) btnDownload.disabled = true;
-
-    const ytDirInput = document.getElementById('yt-cfg-dir');
-    if (ytDirInput) {
-      ytDirInput.value = modeStates.youtube.dir || '';
-      if (modeStates.youtube.dir) {
-        updateDiskTelemetry(modeStates.youtube.dir);
-      }
-    }
-
-    const selected = modeStates.youtube.selectedVideo;
-    const aL1 = document.getElementById('ambient-layer-1');
-    const aL2 = document.getElementById('ambient-layer-2');
-
-    if (selected && selected.thumbnail) {
-      const bgVal = `url('${selected.thumbnail}')`;
-      if (aL1) aL1.style.backgroundImage = bgVal;
-      if (aL2) aL2.style.backgroundImage = bgVal;
-    } else {
-      // Limpiar inmediatamente el fondo residual de anime o cine
-      if (aL1) aL1.style.backgroundImage = 'none';
-      if (aL2) aL2.style.backgroundImage = 'none';
-    }
-
-    const ytAccent1 = modeStates.youtube.accent1 || '#ff0055';
-    const ytAccent2 = modeStates.youtube.accent2 || '#ff5500';
-    applyDynamicPalette(ytAccent1, ytAccent2);
-
-    setTimeout(() => {
-      const fChips = document.getElementById('yt-format-chips');
-      const rChips = document.getElementById('yt-res-chips');
-      const sChips = document.getElementById('yt-search-mode-switch');
-      if (sChips) {
-        const activeSearchMode = sChips.querySelector('.chip-btn.active') || sChips.querySelector('.chip-btn');
-        if (activeSearchMode) updateChipGlider(sChips, activeSearchMode);
-      }
-      if (fChips) {
-        const activeFmt = fChips.querySelector('.chip-btn.active') || fChips.querySelector('.chip-btn');
-        if (activeFmt) {
-          activeFmt.classList.add('active');
-          updateChipGlider(fChips, activeFmt);
-        }
-      }
-      if (rChips) {
-        const activeRes = rChips.querySelector('.chip-btn.active') || rChips.querySelector('.chip-btn');
-        if (activeRes) {
-          activeRes.classList.add('active');
-          updateChipGlider(rChips, activeRes);
-        }
-      }
-    }, 60);
+    applyDynamicPalette('#ff0055', '#ff5500');
+    window.YouTubeSection?.enter();
   } else {
-    if (ytStage) ytStage.style.display = 'none';
+    window.YouTubeSection?.leave();
     if (cockpitGrid) cockpitGrid.style.display = 'flex';
     if (sInput) sInput.placeholder = mode === 'movie' ? 'Buscar película...' : 'Invoca un anime...';
     loadState(mode);
@@ -789,6 +686,7 @@ function setAppMode(mode, save = true) {
   }
 
   renderSitesDock(mode === 'youtube' ? 'anime' : mode);
+  notifyAnimeView('all');
   if (save) pyCall('toggle_mode', mode);
 }
 
@@ -880,6 +778,7 @@ function updatePoster(imgUrl, title, meta) {
   modeStates[currentMode].title = title;
   modeStates[currentMode].tags = meta;
   modeStates[currentMode].bg = bgVal;
+  notifyAnimeView('series');
 
   if (typeof playSynth === 'function') playSynth('click');
   saveCurrentState();
@@ -1112,24 +1011,6 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   };
 
-  window.setYtDownloadState = function(isDownloading) {
-    const ytCluster = document.getElementById('yt-split-cluster');
-    const ytBtn = document.getElementById('yt-btn-download');
-    const ytTxt = document.getElementById('yt-btn-txt');
-
-    if (isDownloading) {
-      document.body.classList.add('downloads-locked');
-      ytCluster?.classList.add('is-split');
-      if (ytTxt) ytTxt.innerText = 'DESCARGANDO...';
-      if (ytBtn) ytBtn.style.pointerEvents = 'none';
-    } else {
-      document.body.classList.remove('downloads-locked');
-      ytCluster?.classList.remove('is-split');
-      if (ytTxt) ytTxt.innerText = 'DESCARGAR VÍDEO';
-      if (ytBtn) ytBtn.style.pointerEvents = 'auto';
-    }
-  };
-
   btnCancelMaster?.addEventListener('click', () => {
     if (typeof playSynth === 'function') playSynth('origami');
     const currentQueue = modeStates[currentMode].queue || [];
@@ -1267,6 +1148,9 @@ document.addEventListener('DOMContentLoaded', () => {
       if (config.anime.active_title) modeStates.anime.title = config.anime.active_title;
       if (config.anime.active_tags) modeStates.anime.tags = config.anime.active_tags;
       if (config.anime.active_bg) modeStates.anime.bg = config.anime.active_bg;
+      // Se guardaban en config.json pero nunca se recuperaban al arrancar
+      if (typeof config.anime.save_cover === 'boolean') modeStates.anime.saveCover = config.anime.save_cover;
+      if (typeof config.anime.open_folder === 'boolean') modeStates.anime.openFolder = config.anime.open_folder;
       if (config.anime.accent1 && config.anime.accent2) {
         modeStates.anime.accent1 = config.anime.accent1;
         modeStates.anime.accent2 = config.anime.accent2;
@@ -1286,11 +1170,10 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     }
 
-    if (config.youtube && config.youtube.dir) {
-      modeStates.youtube.dir = config.youtube.dir;
+    if (config.youtube) {
+      const { dir, format, res, open_folder: openFolder } = config.youtube;
+      Object.assign(modeStates.youtube, { dir: dir || '', format: format === 'audio' ? 'audio' : 'video', res: String(res || '1080'), openFolder: openFolder !== false });
     }
-    modeStates.youtube.selectedVideo = null;
-    modeStates.youtube.results = [];
 
     // Carga y sincronización de Ajustes desde config.json
     if (config.settings && window.SettingsModule?.loadSettings) {
@@ -1303,8 +1186,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const dInput = document.getElementById('cfg-dir');
     if (dInput) dInput.value = modeStates[initMode].dir || '';
 
-    const ytInput = document.getElementById('yt-cfg-dir');
-    if (ytInput) ytInput.value = modeStates.youtube.dir || '';
+    isConfigHydrated = true;
+    notifyAnimeView('ready');
   }
 
   pyCall('get_initial_state')?.then((cfg) => {
@@ -1319,10 +1202,7 @@ document.addEventListener('DOMContentLoaded', () => {
       setTimeout(refreshAllGliders, 80);
       setTimeout(refreshAllGliders, 300);
     });
-    // Comprobación real de actualizaciones en producción
-    setTimeout(() => {
-      pyCall('check_for_updates');
-    }, 2000);
+    window.AurionUpdates.start();
   });
 
   updateDiskTelemetry(modeStates.anime.dir);
@@ -1337,23 +1217,34 @@ document.addEventListener('DOMContentLoaded', () => {
     pyCall('minimize_window');
   });
 
-  btnMax?.addEventListener('click', async () => {
+  btnMax?.addEventListener('click', () => {
     if (typeof playSynth === 'function') playSynth('click');
-    const isMax = await pyCall('toggle_maximize_window');
-    document.body.classList.toggle('is-maximized', !!isMax);
-    
-    const topBar = document.getElementById('top-nav-bar');
-    if (topBar) {
-      if (isMax) {
-        topBar.classList.remove('pywebview-drag-region');
-      } else {
-        topBar.classList.add('pywebview-drag-region');
-      }
-    }
+    pyCall('toggle_maximize_window');
+  });
 
-    if (btnMax) btnMax.innerText = isMax ? '❐' : '□';
+  // Aurion avisa siempre que la ventana cambia, también si lo hace Windows (Win+flechas, barra de tareas)
+  window.onWindowStateChanged = (isMax) => {
+    document.body.classList.toggle('is-maximized', !!isMax);
+    if (btnMax) {
+      btnMax.title = isMax ? 'Restaurar' : 'Maximizar';
+      btnMax.setAttribute('aria-label', btnMax.title);
+    }
     setTimeout(refreshAllGliders, 50);
     setTimeout(refreshAllGliders, 320);
+  };
+
+  // La ventana no tiene marco de Windows: estas tiras hacen de borde para estirarla
+  ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'].forEach(edge => {
+    const grip = document.createElement('div');
+    grip.className = `win-grip win-grip-${edge}`;
+    grip.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      grip.setPointerCapture(e.pointerId); // conserva la flecha de estirar aunque el ratón se adelante
+      pyCall('resize_window', edge);
+    });
+    grip.addEventListener('mousedown', (e) => e.stopPropagation());
+    document.body.append(grip);
   });
 
   btnClose?.addEventListener('click', () => {
@@ -1362,8 +1253,13 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   if (topNav) {
+    const NOT_HANDLE = '.sites-dock, .matrix-switch, .window-controls-box, .nav-right-cluster';
+    // Python mueve la ventana y la encaja si se suelta en un borde de la pantalla
+    topNav.addEventListener('pointerdown', (e) => {
+      if (e.button === 0 && !e.target.closest(NOT_HANDLE)) pyCall('move_window');
+    });
     topNav.addEventListener('dblclick', (e) => {
-      if (e.target.closest('.sites-dock, .matrix-switch, .window-controls-box, .nav-right-cluster')) return;
+      if (e.target.closest(NOT_HANDLE)) return;
       btnMax?.click();
     });
   }
@@ -1405,7 +1301,7 @@ document.addEventListener('DOMContentLoaded', () => {
   let tourDemoIntervals = [];
   let tourSnapshot = null;
 
-  let activeTourSteps = animeTourSteps;
+  let activeTourSteps = cinemaTourSteps;
 
   const tourBackdrop = document.getElementById('tour-backdrop');
   const tourCard = document.getElementById('tour-card');
@@ -1499,7 +1395,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
   function clearTourHighlights() {
     stopAllTourDemos();
-    if (typeof stopAllYtTourDemos === 'function') stopAllYtTourDemos();
     document.body.classList.remove('tour-running-active', 'tour-extension-locked');
     document.querySelectorAll('.tour-highlighted-element, .tour-blurred-zone, .tour-sub-dimmed').forEach(el => {
       el.classList.remove('tour-highlighted-element', 'tour-blurred-zone', 'tour-sub-dimmed');
@@ -1538,7 +1433,7 @@ document.addEventListener('DOMContentLoaded', () => {
       } else if (currentTourStep === 9) {
         // Paso 10: Spotlight amplio que cubre a la vez buscador y póster central
         const centerStage = document.getElementById('center-stage');
-        if (centerStage) {
+        if (centerStage && centerStage.offsetParent) {
           const stageRect = centerStage.getBoundingClientRect();
           centerX = stageRect.left + stageRect.width / 2;
           centerY = stageRect.top + stageRect.height / 2;
@@ -1658,6 +1553,8 @@ document.addEventListener('DOMContentLoaded', () => {
   }
 
   function startStepInteractiveDemo(stepId) {
+    // Anime ejecuta sus demos en su propia vista, sin tocar el estado real del usuario
+
     if (stepId === 'modes') {
       const switchThumb = document.querySelector('#btn-switch-mode .matrix-thumb');
       const switchOpts = document.querySelectorAll('#btn-switch-mode .matrix-opt');
@@ -2121,17 +2018,14 @@ document.addEventListener('DOMContentLoaded', () => {
   function startTour(fromCenter = false) {
     isTourStartedFromCenter = fromCenter;
 
-    // Seleccionar los pasos según si estamos en Cine o Anime
-    activeTourSteps = (currentMode === 'movie') ? (window.cinemaTourSteps || cinemaTourSteps) : (window.animeTourSteps || animeTourSteps);
+    activeTourSteps = window.cinemaTourSteps || cinemaTourSteps; // Anime tiene su propio tutorial (anime_guide.js)
 
     // Asegurar que si venimos de YouTube, la interfaz de Anime/Cine esté visible
     if (currentMode === 'youtube') {
       setAppMode('anime', false);
     }
     const cockpit = document.getElementById('cockpit-grid');
-    const ytStage = document.getElementById('yt-stage');
     if (cockpit) cockpit.style.display = 'flex';
-    if (ytStage) ytStage.style.display = 'none';
     
     const curState = modeStates[currentMode] || {};
     const sInput = document.getElementById('search-input');
@@ -2301,11 +2195,7 @@ document.addEventListener('DOMContentLoaded', () => {
               if (typeof playSynth === 'function') playSynth('chord');
               finishCard.style.display = 'none';
               setAppMode('youtube', true);
-              setTimeout(() => {
-                if (typeof openYtTourModal === 'function') {
-                  openYtTourModal();
-                }
-              }, 250);
+              window.YouTubeGuide.start();
             });
 
             // Insertar justo antes del botón de cerrar o al final de la tarjeta
@@ -2353,25 +2243,14 @@ document.addEventListener('DOMContentLoaded', () => {
     if (typeof playSynth === 'function') playSynth('click');
     btnHelp.classList.remove('pulse-attention');
     if (currentMode === 'youtube') {
-      // En YouTube no llamamos a clearTourHighlights() porque resetea variables de Anime
-      if (typeof openYtTourModal === 'function') {
-        openYtTourModal();
-      }
+      window.YouTubeGuide.start();
+    } else if (currentMode === 'anime') {
+      window.AnimeGuide.start();
     } else {
       clearTourHighlights();
       startTour(false);
     }
   });
-
-  const closeYtTutorial = () => {
-    const ytCard = document.getElementById('yt-welcome-card');
-    const ytBackdrop = document.getElementById('yt-tutorial-backdrop');
-    if (ytCard) ytCard.style.display = 'none';
-    if (ytBackdrop) ytBackdrop.classList.remove('active');
-  };
-
-  document.getElementById('yt-tutorial-close-btn')?.addEventListener('click', closeYtTutorial);
-  document.getElementById('yt-tutorial-backdrop')?.addEventListener('click', closeYtTutorial);
 
   document.addEventListener('click', (e) => {
     if (e.target.closest('#poster-help-trigger')) {
@@ -2380,27 +2259,6 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   window.addEventListener('keydown', (e) => {
-
-    const isYtTourOpen = document.getElementById('yt-tour-modal-backdrop')?.classList.contains('active');
-    if (isYtTourOpen) {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        closeYtTourModal();
-        return;
-      }
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        const nextBtn = document.querySelector('#yt-tour-actions-row button:last-child');
-        if (nextBtn) nextBtn.click();
-        return;
-      }
-      if (e.key === 'Backspace' || e.key === 'Delete') {
-        e.preventDefault();
-        const prevBtn = document.querySelector('#yt-tour-actions-row button:first-child');
-        if (prevBtn && prevBtn.textContent.includes('Anterior')) prevBtn.click();
-        return;
-      }
-    }
     // Atajos de teclado en el Tour Guiado (Anime y YouTube)
     const isTourActive = document.body.classList.contains('tour-running-active');
     if (isTourActive) {
@@ -2457,6 +2315,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const isModalOpen = document.getElementById('match-modal-backdrop')?.classList.contains('active');
     if (isModalOpen) return;
 
+    // Con el foco puesto por teclado dentro de Anime, TAB y ESPACIO actúan sobre ese control
+    if (currentMode === 'anime' && window.AnimeView?.ownsKey?.(e)) return;
+    if (currentMode === 'youtube' && window.YouTubeSection?.ownsKey(e)) return;
+
     if (e.key === 'Tab') {
       e.preventDefault();
       if (document.activeElement && typeof document.activeElement.blur === 'function') {
@@ -2477,7 +2339,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const activeTag = document.activeElement ? document.activeElement.tagName.toLowerCase() : '';
     const isAnyInputFocused = activeTag === 'input' || activeTag === 'textarea' || document.activeElement?.isContentEditable;
 
-    if (isAnyInputFocused) return;
+    if (isAnyInputFocused || currentMode === 'youtube') return;
 
     if (e.code === 'Space' || e.key === ' ') {
       e.preventDefault();
@@ -2489,36 +2351,6 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
 window.updateDownloadProgress = function(taskId, progress, speed, status) {
-  if (currentMode === 'youtube') {
-    const pBox = document.getElementById('yt-dl-progress-box');
-    const pBar = document.getElementById('yt-dl-bar');
-    const pStatus = document.getElementById('yt-dl-status');
-    const pSpeed = document.getElementById('yt-dl-speed');
-
-    if (pBox) pBox.style.display = 'flex';
-    const numProg = Math.min(100, Math.max(0, parseFloat(progress) || 0));
-    if (pBar) pBar.style.width = `${numProg}%`;
-    if (pStatus) pStatus.innerText = numProg >= 100 ? 'Completado' : (status || 'Descargando...');
-    if (pSpeed) pSpeed.innerText = `${numProg.toFixed(1)}% ${speed ? '• ' + speed : ''}`;
-
-    if (numProg >= 100) {
-      if (typeof window.setYtDownloadState === 'function') {
-        window.setYtDownloadState(false);
-      }
-      const btnTxt = document.getElementById('yt-btn-txt');
-      if (btnTxt) {
-        btnTxt.innerText = 'DESCARGA COMPLETADA ✔';
-        setTimeout(() => { btnTxt.innerText = 'DESCARGAR VÍDEO'; }, 2500);
-      }
-
-      setTimeout(() => {
-        if (pBox) {
-          pBox.style.display = 'none';
-          if (pBar) pBar.style.width = '0%';
-        }
-      }, 2500);
-    }
-  }
   ['anime', 'movie'].forEach(m => {
     const t = modeStates[m].queue.find(x => x.id === taskId);
     if (t) {
@@ -2527,6 +2359,8 @@ window.updateDownloadProgress = function(taskId, progress, speed, status) {
       t.status = progress >= 100 ? 'Completado' : status;
     }
   });
+
+  notifyAnimeView('progress', taskId);
 
   const card = document.getElementById(taskId);
   const fill = document.getElementById(`task-progress-${taskId}`);
@@ -2554,22 +2388,24 @@ window.updateDownloadProgress = function(taskId, progress, speed, status) {
     }
 
     const currentQueue = modeStates[currentMode].queue || [];
-    const hasActiveTasks = currentQueue.some(t => t.status !== 'Completado' && t.status !== 'Cancelado' && t.status !== 'Error');
+    const finishedStates = ['Completado', 'Cancelado', 'Error', 'Fallo al descargar', 'Stream inválido'];
+    const hasActiveTasks = currentQueue.some(t => !finishedStates.includes(t.status));
     if (!hasActiveTasks && typeof window.setMasterDownloadState === 'function') {
       window.setMasterDownloadState(false);
     }
   }
 };
 
-window.updateTaskMetadata = function(taskId, bytes, resolution) {
+// `isFinal`: datos medidos en el archivo descargado; si no dice la calidad, la anunciada ya no vale.
+window.updateTaskMetadata = function(taskId, bytes, resolution, isFinal = false) {
   ['anime', 'movie'].forEach(m => {
     const t = modeStates[m].queue.find(x => x.id === taskId);
     if (t) {
       // 1. Conservar siempre la resolución previa si la nueva viene vacía o en Auto/N/D
       if (resolution && resolution !== 'Auto' && resolution !== 'N/D') {
         t.resolution = resolution;
-      } else if (!t.resolution || t.resolution === 'N/D' || t.resolution === 'Auto') {
-        t.resolution = (resolution && resolution !== 'Auto') ? resolution : 'N/D';
+      } else if (isFinal || !t.resolution || t.resolution === 'Auto') {
+        t.resolution = 'N/D';
       }
 
       // 2. Conservar el peso si ya venía calculado desde la extensión y Python devuelve 0
@@ -2614,438 +2450,16 @@ window.updateRealSizeOnly = function(taskId, totalBytes) {
   updateTotalQueueSize();
 };
 
-// ========================================================
-// SISTEMA DE ACTUALIZACIÓN FLUIDO (ESTILO DISCORD)
-// ========================================================
-let cachedUpdateInfo = null;
-
-function computeTrajectoryToBadge(modalCard) {
-  const badgeBtn = document.getElementById('btn-update-badge');
-  if (!badgeBtn || !modalCard) return;
-
-  const bRect = badgeBtn.getBoundingClientRect();
-  const mRect = modalCard.getBoundingClientRect();
-
-  const bCenterX = bRect.left + bRect.width / 2;
-  const bCenterY = bRect.top + bRect.height / 2;
-
-  const mCenterX = mRect.left + mRect.width / 2;
-  const mCenterY = mRect.top + mRect.height / 2;
-
-  const deltaX = bCenterX - mCenterX;
-  const deltaY = bCenterY - mCenterY;
-
-  modalCard.style.setProperty('--badge-tx', `${deltaX}px`);
-  modalCard.style.setProperty('--badge-ty', `${deltaY}px`);
-}
-
-function openUpdateModalFlyIn() {
-  const overlay = document.getElementById('update-modal-overlay');
-  if (!overlay) return;
-  const card = overlay.querySelector('.update-modal-card');
-  if (!card) return;
-
-  computeTrajectoryToBadge(card);
-
-  card.classList.add('flying-to-badge');
-  overlay.classList.add('active');
-
-  requestAnimationFrame(() => {
-    requestAnimationFrame(() => {
-      card.classList.remove('flying-to-badge');
-    });
-  });
-}
-
-function minimizeUpdateModalToBadge() {
-  const overlay = document.getElementById('update-modal-overlay');
-  if (!overlay) return;
-  const card = overlay.querySelector('.update-modal-card');
-  const badgeBtn = document.getElementById('btn-update-badge');
-  if (!card) return;
-
-  computeTrajectoryToBadge(card);
-  card.classList.add('flying-to-badge');
-
-  setTimeout(() => {
-    overlay.classList.remove('active');
-    card.classList.remove('flying-to-badge');
-
-    if (badgeBtn) {
-      badgeBtn.classList.add('visible');
-      badgeBtn.classList.remove('pulse-receive');
-      void badgeBtn.offsetWidth;
-      badgeBtn.classList.add('pulse-receive');
-    }
-  }, 380);
-}
-
-window.onUpdateAvailable = function(info) {
-  if (!info) return;
-  cachedUpdateInfo = info;
-
-  const badgeBtn = document.getElementById('btn-update-badge');
-  if (badgeBtn) {
-    badgeBtn.classList.add('visible');
-  }
-
-  const verBadge = document.getElementById('update-badge-version');
-  if (verBadge) {
-    verBadge.textContent = `v${info.latest || info.version || '1.1.0'}`;
-  }
-
-  const descContainer = document.getElementById('update-desc');
-  if (descContainer && info.body) {
-    const lines = info.body.split('\n');
-    let html = '<div class="update-changelog-list">';
-    
-    lines.forEach(line => {
-      const trimmed = line.trim();
-      if (!trimmed || trimmed.startsWith('---')) return;
-
-      if (trimmed.startsWith('#')) {
-        const title = escapeAurionHtml(trimmed.replace(/^#+\\s*/, ''));
-        html += `<div style="font-weight: 700; color: #a855f7; margin-top: 10px; margin-bottom: 3px; font-size: 12px;">${title}</div>`;
-      } else if (trimmed.startsWith('* ') || trimmed.startsWith('- ')) {
-        const item = escapeAurionHtml(trimmed.substring(2))
-          .replace(/\\*\\*(.*?)\\*\\*/g, '<b style="color: #fff;">$1</b>');
-        html += `<div style="margin-left: 6px; margin-bottom: 4px; color: rgba(255,255,255,0.75);">• ${item}</div>`;
-      } else {
-        const clean = escapeAurionHtml(trimmed)
-          .replace(/\\*\\*(.*?)\\*\\*/g, '<b style="color: #fff;">$1</b>');
-        html += `<div style="margin-bottom: 4px; color: rgba(255,255,255,0.6);">${clean}</div>`;
-      }
-    });
-
-    html += '</div>';
-    descContainer.innerHTML = html;
-  }
-
-  setTimeout(() => {
-    openUpdateModalFlyIn();
-  }, 400);
-};
-
-window.onUpdateProgress = function(pct) {
-  const fill = document.getElementById('update-progress-fill');
-  const num = document.getElementById('update-pct-text');
-  if (fill) fill.style.width = pct + '%';
-  if (num) num.textContent = Math.round(pct) + '%';
-};
-
-window.onUpdateError = function() {
-  const statusTxt = document.getElementById('update-status-text');
-  const fill = document.getElementById('update-progress-fill');
-  if (statusTxt) {
-    statusTxt.textContent = 'Error al descargar parche.';
-    statusTxt.style.color = '#ff3366';
-  }
-  if (fill) fill.style.background = '#ef4444';
-  const actions = document.getElementById('update-actions');
-  if (actions) actions.style.display = 'flex';
-};
-
-  // Listeners del modal de actualizaciones
-  const btnNow = document.getElementById('btn-update-now');
-  const btnLater = document.getElementById('btn-update-later');
-  const badgeBtn = document.getElementById('btn-update-badge');
-
-  if (badgeBtn) {
-    badgeBtn.addEventListener('click', () => {
-      if (typeof playSynth === 'function') playSynth('click');
-      openUpdateModalFlyIn();
-    });
-  }
-
-  if (btnNow) {
-    btnNow.addEventListener('click', () => {
-      if (typeof playSynth === 'function') playSynth('chord');
-      const targetUrl = cachedUpdateInfo?.download_url || cachedUpdateInfo?.url || '';
-      const actions = document.getElementById('update-actions');
-      const progBox = document.getElementById('update-progress-container');
-      const descText = document.getElementById('update-desc');
-
-      if (actions) actions.style.display = 'none';
-      if (progBox) progBox.style.display = 'block';
-      if (descText) descText.textContent = 'Descargando y aplicando parche silencioso...';
-
-      pyCall('start_auto_update', targetUrl);
-    });
-  }
-
-  if (btnLater) {
-    btnLater.addEventListener('click', () => {
-      if (typeof playSynth === 'function') playSynth('click');
-      minimizeUpdateModalToBadge();
-    });
-  }
-
-  // --- ASISTENTE DE EXTENSIÓN FLUIDO PASO A PASO ---
-  const btnExtClose = document.getElementById('ext-modal-close');
-  const btnExtDone = document.getElementById('btn-ext-done');
-  const extActionsBox = document.getElementById('ext-modal-actions-box');
-  const browserChips = document.querySelectorAll('.ext-browser-chip');
-  const mockUrlText = document.getElementById('mock-url-text');
-
-  const cardStep1 = document.getElementById('card-step-1');
-  const cardStep2 = document.getElementById('card-step-2');
-  const cardStep3 = document.getElementById('card-step-3');
-
-  const btnActionStep1 = document.getElementById('btn-action-step-1');
-  const btnActionStep2 = document.getElementById('btn-action-step-2');
-  const btnActionStep3 = document.getElementById('btn-action-step-3');
-  const btnReopenFolder = document.getElementById('btn-reopen-folder');
-  const step3SwapBox = document.querySelector('.ext-step-action-swap');
-
-  let selectedBrowserKey = 'brave';
-  let selectedBrowserUrl = 'brave://extensions';
-
-  let isStep1Done = false;
-  let isStep2Done = false;
-  let isStep3Done = false;
-
-  function checkStepsCompletion() {
-    if (isStep1Done && isStep2Done && isStep3Done) {
-      if (extActionsBox) extActionsBox.classList.remove('is-hidden');
-    } else {
-      if (extActionsBox) extActionsBox.classList.add('is-hidden');
-    }
-  }
-
-  function activateStep(stepNum) {
-    [cardStep1, cardStep2, cardStep3].forEach(c => c?.classList.remove('is-active-step'));
-    if (stepNum === 1) {
-      cardStep1?.classList.remove('is-pending-step');
-      cardStep1?.classList.add('is-active-step');
-      cardStep2?.classList.add('is-pending-step');
-      cardStep3?.classList.add('is-pending-step');
-    } else if (stepNum === 2) {
-      cardStep1?.classList.remove('is-pending-step');
-      cardStep2?.classList.remove('is-pending-step');
-      cardStep2?.classList.add('is-active-step');
-      cardStep3?.classList.add('is-pending-step');
-    } else if (stepNum === 3) {
-      cardStep1?.classList.remove('is-pending-step');
-      cardStep2?.classList.remove('is-pending-step');
-      cardStep3?.classList.remove('is-pending-step');
-      cardStep3?.classList.add('is-active-step');
-    }
-    checkStepsCompletion();
-  }
-
-  async function checkAndApplyBrowserAvailability() {
-    try {
-      const installedMap = await pyCall('get_installed_browsers');
-      if (installedMap) {
-        let firstAvailableChip = null;
-
-        browserChips.forEach(chip => {
-          const bKey = chip.getAttribute('data-browser');
-          const isInstalled = !!installedMap[bKey];
-
-          if (!isInstalled) {
-            chip.classList.add('is-disabled');
-            chip.title = 'Navegador no detectado en este equipo';
-          } else {
-            chip.classList.remove('is-disabled');
-            chip.title = '';
-            if (!firstAvailableChip) firstAvailableChip = chip;
-          }
-        });
-
-        const currentSelected = document.querySelector('.ext-browser-chip.active');
-        if (currentSelected && currentSelected.classList.contains('is-disabled') && firstAvailableChip) {
-          firstAvailableChip.click();
-        }
-      }
-    } catch (err) {
-      console.error('[BrowserDetection] Error comprobando navegadores:', err);
-    }
-  }
-
-  window.initAndOpenExtensionHelper = function() {
-    isStep1Done = false;
-    isStep2Done = false;
-    isStep3Done = false;
-    if (btnActionStep1) {
-      btnActionStep1.classList.remove('is-completed');
-      btnActionStep1.innerHTML = '<span>Copiar y abrir ventana ➔</span>';
-    }
-    if (btnActionStep2) {
-      btnActionStep2.classList.remove('is-completed');
-      btnActionStep2.innerHTML = '<span>Hecho, siguiente paso ➔</span>';
-    }
-    if (step3SwapBox) {
-      step3SwapBox.classList.remove('folder-opened');
-    }
-    checkStepsCompletion();
-    activateStep(1);
-
-    const modal = document.getElementById('ext-modal-overlay');
-    if (modal) {
-      modal.classList.add('active');
-      modal.style.display = 'flex';
-    }
-    checkAndApplyBrowserAvailability();
-  };
-
-  // Selector dinámico de navegador
-  browserChips.forEach(chip => {
-    chip.addEventListener('click', () => {
-      if (chip.classList.contains('is-disabled')) return;
-      if (typeof playSynth === 'function') playSynth('origami');
-      browserChips.forEach(c => c.classList.remove('active'));
-      chip.classList.add('active');
-
-      selectedBrowserKey = chip.getAttribute('data-browser') || 'brave';
-      selectedBrowserUrl = chip.getAttribute('data-url') || 'brave://extensions';
-
-      if (mockUrlText) {
-        mockUrlText.style.animation = 'none';
-        mockUrlText.textContent = selectedBrowserUrl;
-        void mockUrlText.offsetWidth;
-        mockUrlText.style.animation = 'mockTypePaste 3.6s steps(18, end) infinite';
-      }
-
-      isStep1Done = false;
-      isStep2Done = false;
-      isStep3Done = false;
-      if (btnActionStep1) {
-        btnActionStep1.classList.remove('is-completed');
-        btnActionStep1.innerHTML = '<span>Copiar y abrir ventana ➔</span>';
-      }
-      if (btnActionStep2) {
-        btnActionStep2.classList.remove('is-completed');
-        btnActionStep2.innerHTML = '<span>Hecho, siguiente paso ➔</span>';
-      }
-      if (step3SwapBox) {
-        step3SwapBox.classList.remove('folder-opened');
-      }
-      activateStep(1);
-    });
-  });
-
-  // Paso 1: Copiar URL y lanzar el navegador seleccionado
-  btnActionStep1?.addEventListener('click', () => {
-    if (typeof playSynth === 'function') playSynth('chord');
-    pyCall('launch_browser_for_extension', selectedBrowserUrl, selectedBrowserKey);
-    btnActionStep1.classList.add('is-completed');
-    btnActionStep1.innerHTML = '✔ Navegador abierto';
-    isStep1Done = true;
-    activateStep(2);
-  });
-
-  // Paso 2: Confirmar interruptor de desarrollador
-  btnActionStep2?.addEventListener('click', () => {
-    if (!isStep1Done) return;
-    if (typeof playSynth === 'function') playSynth('click');
-    btnActionStep2.classList.add('is-completed');
-    btnActionStep2.innerHTML = '✔ Modo activado';
-    isStep2Done = true;
-    activateStep(3);
-  });
-
-  // Paso 3: Abrir carpeta para arrastrar (protegido contra doble apertura)
-  let isOpeningFolder = false;
-  function triggerOpenExtensionFolder(e) {
-    if (e) {
-      e.preventDefault();
-      e.stopPropagation();
-      e.stopImmediatePropagation();
-    }
-    if (isOpeningFolder) return;
-    isOpeningFolder = true;
-    setTimeout(() => { isOpeningFolder = false; }, 800);
-
-    if (typeof playSynth === 'function') playSynth('chord');
-    try { pyCall('open_extension_folder'); } catch (err) { console.error(err); }
-  }
-
-  if (btnActionStep3) {
-    btnActionStep3.onclick = (e) => {
-      if (!isStep1Done || !isStep2Done) return;
-      triggerOpenExtensionFolder(e);
-      isStep3Done = true;
-      if (step3SwapBox) {
-        step3SwapBox.classList.add('folder-opened');
-      }
-      checkStepsCompletion();
-    };
-  }
-
-  // Botón dedicado para volver a abrir la carpeta en cualquier momento
-  if (btnReopenFolder) {
-    btnReopenFolder.onclick = (e) => {
-      triggerOpenExtensionFolder(e);
-      btnReopenFolder.classList.remove('pulse-receive');
-      void btnReopenFolder.offsetWidth;
-      btnReopenFolder.classList.add('pulse-receive');
-    };
-  }
-
-  const closeExtModal = () => {
-    if (typeof playSynth === 'function') playSynth('click');
-    const modal = document.getElementById('ext-modal-overlay');
-    if (modal) modal.classList.remove('active');
+  // --- ASISTENTE DE LA EXTENSIÓN Y TUTORIAL DE ANIME ---
+  window.ExtensionSetup.init();
+  window.AnimeGuide.init();
+  window.AurionUpdates.init();
+  window.addEventListener('extension-setup-closed', () => {
     document.body.classList.remove('tour-extension-locked');
-
-    setTimeout(() => {
-      if (btnActionStep1) {
-        btnActionStep1.classList.remove('is-completed');
-        btnActionStep1.innerHTML = '<span>Copiar y abrir ventana ➔</span>';
-      }
-      if (btnActionStep2) {
-        btnActionStep2.classList.remove('is-completed');
-        btnActionStep2.innerHTML = '<span>Hecho, siguiente paso ➔</span>';
-      }
-      if (step3SwapBox) {
-        step3SwapBox.classList.remove('folder-opened');
-      }
-      isStep1Done = false;
-      isStep2Done = false;
-      isStep3Done = false;
-      checkStepsCompletion();
-      activateStep(1);
-
-      const launcherCenter = document.getElementById('tour-launcher-center');
-      if (launcherCenter && (!modeStates[currentMode].bg || modeStates[currentMode].bg === 'none')) {
-        launcherCenter.classList.remove('is-hidden');
-        launcherCenter.style.display = 'flex';
-      }
-
-      if (isTourOpenFromGuided) {
-        isTourOpenFromGuided = false;
-        renderTourStep(1);
-      }
-    }, 200);
-  };
-
-  if (btnExtClose) btnExtClose.addEventListener('click', closeExtModal);
-  if (btnExtDone) {
-    btnExtDone.addEventListener('click', () => {
-      localStorage.setItem('aurion_extension_configured', 'true');
-      closeExtModal();
-    });
-  }
-
-  const modalOverlay = document.getElementById('ext-modal-overlay');
-  if (modalOverlay) {
-    modalOverlay.addEventListener('click', (e) => {
-      if (e.target === modalOverlay) closeExtModal();
-    });
-  }
-
-  window.addEventListener('keydown', (e) => {
-    const modal = document.getElementById('ext-modal-overlay');
-    if (e.key === 'Escape' && modal?.classList.contains('active')) {
-      closeExtModal();
-    }
+    if (!isTourOpenFromGuided) return;
+    isTourOpenFromGuided = false;
+    renderTourStep(1);
   });
-
-  // Inicializar eventos de cierre del modal de YouTube
-  if (typeof window.initYtTourEvents === 'function') {
-    window.initYtTourEvents();
-  }
 
   // Inicializar módulo de YouTube una vez que el DOM está completamente listo
   if (typeof window.initYoutubeModule === 'function') {
@@ -3110,6 +2524,7 @@ window.onUpdateError = function() {
   const origBatchFinished = window.onBatchFinished;
   window.onBatchFinished = function () {
     if (typeof origBatchFinished === 'function') origBatchFinished();
+    notifyAnimeView('library');
     window.showAurionToast(
       '¡Descarga completada y guardada en tu biblioteca!',
       '🎉',
@@ -3144,10 +2559,6 @@ window.onUpdateError = function() {
         splitCluster?.classList.remove('is-downloading', 'active');
         btnDownload?.classList.remove('loading');
         if (btnTxt) btnTxt.textContent = 'INICIAR EXTRACCIÓN';
-      }
-    } else if (mode === 'youtube') {
-      if (!isEngineBusy && typeof window.setYtDownloadState === 'function') {
-        window.setYtDownloadState(false);
       }
     }
   }

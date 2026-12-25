@@ -85,7 +85,7 @@ window.HistoryModule = (function () {
           <div class="history-item-meta">
             <span>📅 ${escapeHistoryText(item.created_at)}</span>
             <span>•</span>
-            <span style="color: #f8fafc; font-weight: 800;">${escapeHistoryText(item.resolution)}</span>
+            <span style="color: #f8fafc; font-weight: 800;">${escapeHistoryText(item.resolution || 'Calidad desconocida')}</span>
             <span>•</span>
             <span style="color: var(--color-accent-1); font-weight: 800;">${formatBytes(item.size_bytes)}</span>
           </div>
@@ -131,6 +131,7 @@ window.HistoryModule = (function () {
     clearTimeout(searchDebounce);
     if (typeof window.playSynth === 'function') window.playSynth('origami');
     overlay.classList.remove('active');
+    window.AnimeView?.notify?.('library'); // la estantería de Anime usa los mismos registros
   }
 
   function init() {

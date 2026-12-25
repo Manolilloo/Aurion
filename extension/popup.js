@@ -99,7 +99,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
         item.querySelector('button').addEventListener('click', async (e) => {
           e.stopPropagation();
-          sendPayloadToAurion(m.url, m.resolution, m.bytes);
+          sendPayloadToAurion(m);
         });
 
         container.appendChild(item);
@@ -107,13 +107,24 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
   }
 
-  async function sendPayloadToAurion(streamUrl, resolution = 'Auto', bytes = 0) {
+  // El mismo título limpio, con su episodio, que usa el panel de la página.
+  async function getPageTitle() {
+    try {
+      const reply = await chrome.tabs.sendMessage(tab.id, { type: 'AURION_CLEAN_TITLE' }, { frameId: 0 });
+      return reply?.title || tab.title;
+    } catch (_) {
+      return tab.title;
+    }
+  }
+
+  async function sendPayloadToAurion(media) {
     const payload = {
-      page_title: tab.title,
-      page_url: tab.url,
-      stream_url: streamUrl,
-      resolution: resolution,
-      bytes: bytes
+      page_title: await getPageTitle(),
+      page_url: media.pageUrl || tab.url,
+      stream_url: media.url,
+      protocol: media.protocol || 'http',
+      resolution: media.resolution || 'Auto',
+      bytes: media.bytes || 0
     };
 
     try {
@@ -147,8 +158,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   document.getElementById('btn-send-manual').addEventListener('click', async () => {
     chrome.runtime.sendMessage({ type: 'GET_MEDIA_INFO', tabId: tab.id }, async (res) => {
       const list = res?.mediaList || [];
-      const streamUrl = list.length > 0 ? list[0].url : tab.url;
-      sendPayloadToAurion(streamUrl, list[0]?.resolution, list[0]?.bytes);
+      sendPayloadToAurion(list[0] || { url: tab.url });
     });
   });
 

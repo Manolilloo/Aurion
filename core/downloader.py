@@ -10,6 +10,7 @@ import stat
 import atexit
 import ssl
 import base64
+import codecs
 import struct
 import subprocess
 import urllib.request
@@ -26,7 +27,11 @@ from .download_profiles import (
     is_retryable_segment_error,
 )
 from .diagnostics import record_download_event
+from .aria2_downloader import Aria2DownloadCancelled, download_with_aria2
+from .range_downloader import RangeDownloadCancelled, RangeDownloadError, download_in_ranges
 from .transfer_budget import SharedFragmentLimiter, install_yt_dlp_fragment_limiter
+from .youtube_catalog import YouTubeCatalog, YouTubeError, friendly_error, video_id_from
+from .youtube_media import Clip, YouTubeCancelled, YouTubeDownload, YouTubeMediaError
 
 
 def get_binary_path(binary_name):
@@ -76,7 +81,7 @@ def parse_time_to_seconds(t_str):
         return None
 
     if re.fullmatch(r"\d+(?:\.\d+)?", value):
-        return int(float(value))
+        return float(value)
 
     parts = value.split(":")
     if len(parts) == 2:
@@ -87,7 +92,7 @@ def parse_time_to_seconds(t_str):
         seconds = float(seconds_text)
         if seconds >= 60:
             return None
-        return int(minutes * 60 + seconds)
+        return minutes * 60 + seconds
 
     if len(parts) == 3:
         hours_text, minutes_text, seconds_text = parts
@@ -102,12 +107,56 @@ def parse_time_to_seconds(t_str):
         seconds = float(seconds_text)
         if minutes >= 60 or seconds >= 60:
             return None
-        return int(hours * 3600 + minutes * 60 + seconds)
+        return hours * 3600 + minutes * 60 + seconds
 
     return None
 
 
+# Vídeos de prueba que algunos reproductores dejan a la vista para engañar a los descargadores.
+_DECOY_HOSTS = ("test-videos.co.uk", "sample-videos.com")
+
+
+def is_decoy_video_url(url):
+    """Indica si la dirección es un vídeo señuelo y no el episodio."""
+    try:
+        host = (urlparse(str(url)).hostname or "").lower()
+    except ValueError:
+        return False
+    return any(host == decoy or host.endswith("." + decoy) for decoy in _DECOY_HOSTS)
+
+
+def _reject_decoy(info, *, incomplete=False):
+    if is_decoy_video_url(info.get("url")):
+        return "El reproductor ha devuelto un vídeo de prueba en lugar del episodio."
+    return None
+
+
+def decode_voe_source(html):
+    """Lee el stream real de una página de VOE, o '' si la página no lo lleva."""
+    for packed in re.findall(
+        r'<script[^>]*type=["\']application/json["\'][^>]*>(.*?)</script>', html, re.DOTALL
+    ):
+        try:
+            text = json.loads(packed)
+            if not isinstance(text, list) or not text or not isinstance(text[0], str):
+                continue
+            text = codecs.decode(text[0], "rot13")
+            for filler in ("@$", "^^", "~@", "%?", "*~", "!!", "#&"):
+                text = text.replace(filler, "")
+            text = base64.b64decode(text + "=" * (-len(text) % 4)).decode("latin-1")
+            text = "".join(chr(ord(char) - 3) for char in text)[::-1]
+            data = json.loads(base64.b64decode(text + "=" * (-len(text) % 4)))
+            source = data.get("source") if isinstance(data, dict) else None
+            if is_http_url(source) and not is_decoy_video_url(source):
+                return source
+        except (ValueError, TypeError):
+            continue
+    return ""
+
+
 class AurionDownloader:
+    _final_name_lock = threading.Lock()
+
     def __init__(self, bridge):
         self.bridge = bridge
         self.queue = []
@@ -116,6 +165,7 @@ class AurionDownloader:
         self.active_task_ids = set()
         self.active_temp_dirs = set()
         self.lock = threading.Lock()
+        self.youtube = YouTubeCatalog()
         self._ensure_fragment_limiter()
 
         atexit.register(self._cleanup_on_exit)
@@ -237,6 +287,110 @@ class AurionDownloader:
             self.fragment_limiter.cancel_task(task_id)
         print(f"[Core] Cancelando tarea: {task_id}")
 
+    def _youtube_cookie_file(self, task_temp_dir):
+        """Copia temporal de la sesión guardada de YouTube, o None si no hay."""
+        saved = os.path.join(get_app_data_dir(), '.yt_session.dpapi')
+        # El archivo de sesión se mantiene cifrado en AppData. Solo se descifra
+        # a una copia temporal de esta tarea para que yt-dlp pueda leerlo.
+        if os.path.isfile(saved) and os.path.getsize(saved) > 100:
+            try:
+                cookie_bytes = read_protected_file(saved)
+                if (
+                    len(cookie_bytes) <= 512 * 1024
+                    and cookie_bytes.startswith(b"# Netscape HTTP Cookie File")
+                ):
+                    path = os.path.join(task_temp_dir, 'yt_cookies.txt')
+                    with open(path, 'wb') as cookie_output:
+                        cookie_output.write(cookie_bytes)
+                    return path
+            except Exception as cookie_error:
+                print(f"[Core] No se pudo descifrar la sesión local de YouTube: {cookie_error}")
+            return None
+        local = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'cookies.txt')
+        return local if os.path.isfile(local) and os.path.getsize(local) > 100 else None
+
+    def _is_cancelled(self, task_id, is_youtube=False):
+        with self.lock:
+            return task_id in self.cancelled_tasks or (is_youtube and "youtube_active" in self.cancelled_tasks)
+
+    def _youtube_event(self, name, data):
+        """Avisa a la sección de YouTube; `data` viaja siempre como JSON."""
+        window = getattr(self.bridge, "_window", None)
+        if window:
+            try:
+                window.evaluate_js(f"window.{name} && window.{name}({json.dumps(data, ensure_ascii=True)});")
+            except Exception:
+                pass
+
+    def _youtube_progress(self, task_id, has_clip, is_audio):
+        """Traduce las fases del motor a un porcentaje que solo sube."""
+        # Donde montar el archivo cuesta más que bajarlo, la descarga ocupa menos barra
+        share = 45 if has_clip or is_audio else 96
+        state = {"percent": 0.0, "time": 0.0, "stage": ""}
+
+        def notify(stage, done, total, speed):
+            ratio = min(1.0, done / total) if total else 0.0
+            percent = ratio * share if stage == "download" else share + ratio * (99 - share)
+            now = time.monotonic()
+            if stage == state["stage"] and stage != "download" and now - state["time"] < 0.2:
+                return
+            state.update(percent=max(state["percent"], round(percent, 1)), time=now, stage=stage)
+            event = {"id": task_id, "state": stage, "percent": state["percent"]}
+            if stage == "download":
+                event.update(done=int(done), total=int(total), speed=int(speed))
+            self._youtube_event("onYouTubeProgress", event)
+
+        return notify
+
+    def _download_youtube(self, url, config, task_id, folder, name, rate_limit):
+        """Baja un vídeo con el motor propio. Devuelve su calidad, o None si hay que usar yt-dlp."""
+        video_id = video_id_from(url)
+        if not video_id or not self.has_ffmpeg:
+            return None
+
+        def cancelled():
+            return self._is_cancelled(task_id, True)
+
+        options = {}
+        try:
+            info = self.youtube.info(video_id)
+        except YouTubeError:
+            cookie_file = self._youtube_cookie_file(folder)
+            if not cookie_file or cancelled():
+                raise
+            options = {"cookiefile": cookie_file}
+            info = self.youtube.info(video_id, options=options)
+        if info.get("live_status") in {"is_live", "is_upcoming"}:
+            raise YouTubeMediaError("Es un directo: se podrá descargar cuando termine.")
+
+        start = parse_time_to_seconds(config.get("clip_start"))
+        end = parse_time_to_seconds(config.get("clip_end"))
+        clip = Clip(start or 0, end) if start or end else None
+        is_audio = bool(config.get("is_audio_only"))
+        others = self.fragment_limiter.snapshot()["active_tasks"]
+        job = YouTubeDownload(
+            info, folder, name, self.ffmpeg_path,
+            quality=config.get("quality", "1080"), audio_only=is_audio, clip=clip,
+            connections=4 if others <= 1 else 3, rate_limit=rate_limit,
+            notify=self._youtube_progress(task_id, clip is not None, is_audio), is_cancelled=cancelled,
+            renew_info=lambda: self.youtube.info(video_id, fresh=True, options=options or None),
+        )
+        try:
+            return job.run().label
+        except YouTubeCancelled:
+            raise Exception("TASK_CANCELLED_BY_USER") from None
+        except (RangeDownloadError, OSError) as error:
+            if cancelled():
+                raise Exception("TASK_CANCELLED_BY_USER") from None
+            print(f"[Core] El motor de YouTube no ha podido ({error}); sigo con yt-dlp.")
+            for leftover in os.listdir(folder):
+                if leftover != "yt_cookies.txt":
+                    try:
+                        os.remove(os.path.join(folder, leftover))
+                    except OSError:
+                        pass
+            return None
+
     def _extract_with_yt_dlp(self, options, url, task_id, use_fragment_limiter=False):
         """Ejecuta yt-dlp y conecta el coordinador a sus descargas fragmentadas."""
         with yt_dlp.YoutubeDL(options) as downloader:
@@ -245,7 +399,15 @@ class AurionDownloader:
                 downloader._aurion_task_id = str(task_id)
             return downloader.extract_info(url, download=True)
 
-    def _skip_existing_output(self, task_id, file_path, conflict_policy):
+    @staticmethod
+    def _show_real_file_info(window, task_id, size_bytes, resolution):
+        """Sustituye en la cola lo anunciado por lo que tiene de verdad el archivo."""
+        window.evaluate_js(
+            "window.updateTaskMetadata && window.updateTaskMetadata("
+            f"{json.dumps(task_id)}, {int(size_bytes)}, {json.dumps(resolution or 'N/D')}, true);"
+        )
+
+    def _skip_existing_output(self, task_id, file_path, conflict_policy, is_youtube=False):
         """Preserva cualquier archivo existente cuando la política es omitir."""
         if conflict_policy != "skip" or not os.path.isfile(file_path):
             return False
@@ -255,14 +417,20 @@ class AurionDownloader:
         except OSError:
             return False
 
+        if is_youtube:
+            self._youtube_event("onYouTubeProgress", {
+                "id": task_id, "state": "done", "percent": 100, "bytes": existing_size,
+                "label": "", "path": os.path.abspath(file_path), "skipped": True,
+            })
+            return True
+
         bridge = getattr(self, "bridge", None)
         window = getattr(bridge, "_window", None)
         if window:
             task_literal = json.dumps(task_id)
             try:
-                window.evaluate_js(
-                    "window.updateRealSizeOnly && window.updateRealSizeOnly("
-                    f"{task_literal}, {existing_size});"
+                self._show_real_file_info(
+                    window, task_id, existing_size, self._read_file_resolution(file_path)
                 )
                 window.evaluate_js(
                     "window.updateDownloadProgress && window.updateDownloadProgress("
@@ -368,6 +536,72 @@ class AurionDownloader:
 
         return os.path.exists(output_file) and os.path.getsize(output_file) > 1024 * 1024
 
+    def _download_short_ranges(
+        self, url, headers, output_file, task_id, connections, progress_hook, rate_limit=None
+    ):
+        """Baja un archivo directo por trozos cortos. Devuelve False si conviene usar aria2."""
+        partial_file = output_file + ".part"
+
+        def is_cancelled():
+            with self.lock:
+                return task_id in self.cancelled_tasks
+
+        def on_progress(done, total, speed):
+            progress_hook({
+                "status": "downloading", "downloaded_bytes": done, "total_bytes": total, "speed": speed,
+            })
+
+        try:
+            download_in_ranges(
+                url, headers, partial_file, connections=connections,
+                chunk_size=4 * 1024 * 1024, on_progress=on_progress, is_cancelled=is_cancelled,
+                rate_limit=rate_limit,
+            )
+            os.replace(partial_file, output_file)
+        except RangeDownloadCancelled:
+            raise Exception("TASK_CANCELLED_BY_USER")
+        except Exception as error:
+            if "TASK_CANCELLED_BY_USER" in str(error):
+                raise
+            print(f"[Core] Descarga por trozos no disponible ({error}); se usa el método habitual.")
+            try:
+                os.remove(partial_file)
+            except OSError:
+                pass
+            return False
+        progress_hook({"status": "finished"})
+        return True
+
+    def _download_live_aria2(self, url, headers, output_file, task_id, aria_args, progress_hook):
+        """Baja un archivo directo con aria2 mostrando el avance y atendiendo a la cancelación."""
+        partial_file = output_file + ".part"
+
+        def is_cancelled():
+            with self.lock:
+                return task_id in self.cancelled_tasks
+
+        def on_progress(done, total, speed):
+            progress_hook({
+                "status": "downloading", "downloaded_bytes": done, "total_bytes": total, "speed": speed,
+            })
+
+        try:
+            download_with_aria2(
+                self.aria2_path, url, headers, partial_file, aria_args, on_progress, is_cancelled
+            )
+            os.replace(partial_file, output_file)
+        except BaseException as error:
+            # yt-dlp daría por bueno un archivo a medias: el rescate debe empezar de cero.
+            for leftover in (partial_file, partial_file + ".aria2"):
+                try:
+                    os.remove(leftover)
+                except OSError:
+                    pass
+            if isinstance(error, Aria2DownloadCancelled):
+                raise Exception("TASK_CANCELLED_BY_USER") from None
+            raise
+        progress_hook({"status": "finished"})
+
     def _read_limited_response(self, response, max_bytes=5 * 1024 * 1024):
         """Read a bounded HTTP response and reject redirects to non-public URL schemes/hosts."""
         final_url = response.geturl() if hasattr(response, "geturl") else ""
@@ -397,9 +631,11 @@ class AurionDownloader:
                 with urllib.request.urlopen(req, context=ctx, timeout=6) as resp:
                     html = self._read_limited_response(resp).decode("utf-8", errors="ignore")
                 # Buscar construcción de robotlink en JS de Streamtape
-                m_bot = re.search(r"document\.getElementById\(['\"]robotlink['\"]\)\.innerHTML\s*=\s*['\"]([^'\"]+)['\"]\s*\+\s*\(['\"]([^'\"]+)['\"]\)\.substring\((\d+)\)", html)
+                m_bot = re.search(r"document\.getElementById\(['\"]robotlink['\"]\)\.innerHTML\s*=\s*['\"]([^'\"]+)['\"]\s*\+\s*\(['\"]([^'\"]+)['\"]\)((?:\.substring\(\d+\))+)", html)
                 if m_bot:
-                    p1, p2, sub_idx = m_bot.group(1), m_bot.group(2), int(m_bot.group(3))
+                    p1, p2 = m_bot.group(1), m_bot.group(2)
+                    # La página puede encadenar varios recortes: hay que aplicarlos todos.
+                    sub_idx = sum(int(cut) for cut in re.findall(r"\d+", m_bot.group(3)))
                     direct_st = "https:" + p1 + p2[sub_idx:]
                     if "stream=" not in direct_st:
                         direct_st += "&stream=1"
@@ -441,6 +677,10 @@ class AurionDownloader:
                         wurl = md_match.group(1)
                         return ("https:" + wurl) if wurl.startswith("//") else wurl
 
+                    voe_source = decode_voe_source(html)
+                    if voe_source:
+                        return voe_source
+
                     # Voe HLS base64 o directo
                     voe_b64 = re.search(r"['\"]hls['\"]\s*:\s*['\"]([a-zA-Z0-9+/=]+)['\"]", html)
                     if voe_b64:
@@ -456,6 +696,10 @@ class AurionDownloader:
                         return m3u8_list[0]
 
                     mp4_list = re.findall(r'["\']((?:https?:)?//[^"\']+\.mp4(?:\?[^"\']*)?)["\']', html)
+                    mp4_list = [
+                        found for found in mp4_list
+                        if not is_decoy_video_url(("https:" + found) if found.startswith("//") else found)
+                    ]
                     if mp4_list:
                         found = mp4_list[0]
                         return ("https:" + found) if found.startswith("//") else found
@@ -482,10 +726,7 @@ class AurionDownloader:
             return file_path
 
         try:
-            if self.bridge and self.bridge._window:
-                self.bridge._window.evaluate_js(
-                    f"window.updateDownloadProgress && window.updateDownloadProgress('{task_id}', 99, 'Recortando Clip', 'Cortando fragmento exacto...');"
-                )
+            self._youtube_event("onYouTubeProgress", {"id": task_id, "state": "cut", "percent": 98})
 
             base_p, ext_p = os.path.splitext(file_path)
             trimmed_path = f"{base_p}_clip{ext_p}"
@@ -601,62 +842,39 @@ class AurionDownloader:
 
         return final_abs
 
-    def _probe_resolution_ffprobe(self, media_url, headers):
-        if not self.has_ffmpeg:
+    def _read_file_resolution(self, file_path):
+        """Calidad real de un vídeo ya descargado, o None si no se puede leer."""
+        if not self.ffmpeg_path or not os.path.isfile(file_path):
             return None
         try:
-            ffprobe_exe = self.ffmpeg_path.replace('ffmpeg.exe', 'ffprobe.exe') if self.ffmpeg_path else 'ffprobe'
-            if not os.path.exists(ffprobe_exe):
-                ffprobe_exe = shutil.which('ffprobe') or 'ffprobe'
-
-            header_str = "".join([f"{k}: {v}\r\n" for k, v in headers.items()])
-            cmd = [
-                ffprobe_exe,
-                '-v', 'quiet',
-                '-print_format', 'json',
-                '-show_streams',
-                '-headers', header_str,
-                media_url
-            ]
-
-            proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=4, creationflags=0x08000000 if sys.platform == 'win32' else 0)
-            if proc.returncode == 0:
-                data = json.loads(proc.stdout.decode('utf-8'))
-                for s in data.get('streams', []):
-                    if s.get('codec_type') == 'video':
-                        height = s.get('height')
-                        if height:
-                            return f"{height}p"
-        except Exception:
-            pass
+            proc = subprocess.run(
+                [self.ffmpeg_path, '-hide_banner', '-i', file_path],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=15,
+                creationflags=0x08000000 if sys.platform == 'win32' else 0
+            )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        for line in proc.stderr.decode('utf-8', errors='replace').splitlines():
+            if 'Video:' not in line or 'attached pic' in line:
+                continue
+            match = re.search(r'\b\d{2,5}x(\d{2,5})\b', line.split('Video:', 1)[1])
+            if match:
+                return f"{match.group(1)}p"
         return None
 
-    def _probe_direct_m3u8_fast(self, url, headers):
+    def _read_manifest_resolution(self, url, headers):
+        """Mejor calidad que anuncia una lista HLS, o None si no la dice."""
         try:
             req = urllib.request.Request(url, headers=headers)
             with urllib.request.urlopen(req, timeout=3.5) as resp:
-                content = resp.read().decode('utf-8', errors='ignore')
-
-            res_matches = re.findall(r'RESOLUTION=\d+x(\d+)', content)
-            detected_res = f"{max(int(h) for h in res_matches)}p" if res_matches else None
-
-            estimated_bytes = 0
-            bw_matches = re.findall(r'BANDWIDTH=(\d+)', content)
-            dur_matches = re.findall(r'#EXTINF:([\d\.]+)', content)
-
-            if dur_matches:
-                total_duration = sum(float(d) for d in dur_matches)
-                if bw_matches:
-                    max_bw = max(int(b) for b in bw_matches)
-                    estimated_bytes = int((max_bw * total_duration) / 8)
-                else:
-                    estimated_bytes = int((2200 * 1000 * total_duration) / 8)
-
-            return estimated_bytes, detected_res
+                content = resp.read(2 * 1024 * 1024).decode('utf-8', errors='ignore')
         except Exception:
-            return 0, None
+            return None
+        heights = [int(height) for height in re.findall(r'RESOLUTION=\d+x(\d+)', content)]
+        return f"{max(heights)}p" if heights else None
 
     def probe_media_info(self, url, page_url=""):
+        """Tamaño y calidad que se pueden comprobar; 0 y "N/D" si no se saben."""
         if not url:
             return 0, "N/D"
 
@@ -670,14 +888,14 @@ class AurionDownloader:
                     with urllib.request.urlopen(req, timeout=4) as resp:
                         res_data = json.loads(resp.read().decode('utf-8'))
                         if isinstance(res_data, list) and res_data and isinstance(res_data[0], dict):
-                            return int(res_data[0].get('s', 0)), "1080p"
+                            return int(res_data[0].get('s', 0)), "N/D"
                 except Exception:
                     pass
-            return 250 * 1024 * 1024, "1080p"
+            return 0, "N/D"
 
         #IMPORTANTE: No hacer peticiones HEAD previas a Streamtape o MixDrop porque invalidan el token de descarga única
         if any(s in url.lower() for s in ["streamtape", "tapecontent", "mixdrop", "mixdrp", "mxcontent"]):
-            return 185 * 1024 * 1024, "1080p"
+            return 0, "N/D"
 
         probe_url = url
         if "index-f" in probe_url.lower():
@@ -716,17 +934,15 @@ class AurionDownloader:
                     if cr and '/' in cr:
                         total_bytes = cr.split('/')[-1]
                         if total_bytes.isdigit():
-                            return int(total_bytes), "1080p"
+                            return int(total_bytes), "N/D"
             except Exception:
                 pass
-            return 160 * 1024 * 1024, "1080p"
+            return 0, "N/D"
 
         if '.m3u8' in probe_url.lower():
-            fast_bytes, fast_res = self._probe_direct_m3u8_fast(probe_url, headers)
-            if fast_bytes > 0:
-                return fast_bytes, fast_res or "1080p"
+            return 0, self._read_manifest_resolution(probe_url, headers) or "N/D"
 
-        return 0, "1080p"
+        return 0, "N/D"
 
     def start_engine(self, config, tasks=None):
         """Inicia un lote validado; el estado se protege frente a dobles clics."""
@@ -779,7 +995,8 @@ class AurionDownloader:
                 configured_workers = int(config.get("simul", 5))
             except (TypeError, ValueError):
                 configured_workers = 5
-            configured_workers = max(1, min(configured_workers, 8))
+            is_youtube = bool(config.get("is_youtube"))
+            configured_workers = max(1, min(configured_workers, 3 if is_youtube else 8))
             simul_workers = max(1, effective_parallel_downloads(configured_workers, len(tasks)))
             config["simul"] = simul_workers
             self._ensure_fragment_limiter().begin_batch(simul_workers)
@@ -788,7 +1005,7 @@ class AurionDownloader:
             self._save_cover_image(config)
             print(f"\n[Core] Iniciando pool de descargas: {simul_workers} simultáneas en '{dest_folder}'")
 
-            any_success = False
+            succeeded = 0
             with ThreadPoolExecutor(max_workers=simul_workers, thread_name_prefix="Aurion-Download") as executor:
                 futures = [
                     executor.submit(self._download_single_task, task, dest_folder, config)
@@ -797,20 +1014,31 @@ class AurionDownloader:
                 for future in futures:
                     try:
                         if future.result() is True:
-                            any_success = True
+                            succeeded += 1
                     except Exception as exc:
                         print(f"[Core] Error no capturado en worker: {exc}")
 
             print("\n[Core] Todas las tareas del lote han concluido.")
 
-            if any_success and self.bridge and self.bridge._window:
+            if is_youtube:
+                if not succeeded:
+                    try:
+                        os.rmdir(dest_folder)  # la carpeta creada para nada; solo se borra si está vacía
+                    except OSError:
+                        pass
+                self._youtube_event("onYouTubeBatch", {
+                    "total": len(tasks), "done": succeeded,
+                    "folder": os.path.abspath(dest_folder) if succeeded else "",
+                })
+            elif succeeded and self.bridge and self.bridge._window:
                 try:
                     self.bridge._window.evaluate_js("window.onBatchFinished && window.onBatchFinished();")
                 except Exception:
                     pass
 
             finish_action = str(config.get("finish_action", "open_folder"))
-            should_open = bool(config.get("open_folder", True)) and finish_action != "none"
+            # Si no se ha guardado nada no hay carpeta que enseñar
+            should_open = succeeded and bool(config.get("open_folder", True)) and finish_action != "none"
             if should_open:
                 def _delayed_open(target_dest):
                     try:
@@ -828,6 +1056,11 @@ class AurionDownloader:
 
         except Exception as exc:
             print(f"[Core] Error coordinando el lote de descargas: {exc}")
+            if config.get("is_youtube"):
+                self._youtube_event("onYouTubeBatch", {
+                    "total": len(tasks), "done": 0, "folder": "",
+                    "error": "No se ha podido usar la carpeta de destino.",
+                })
         finally:
             with self.lock:
                 self.is_downloading = False
@@ -918,9 +1151,14 @@ class AurionDownloader:
             page_ref = ""
 
         with self.lock:
-            if task_id in self.cancelled_tasks:
-                self.cancelled_tasks.discard(task_id)
-                return False
+            stopped = task_id in self.cancelled_tasks or (
+                config.get("is_youtube") and "youtube_active" in self.cancelled_tasks
+            )
+            self.cancelled_tasks.discard(task_id)
+        if stopped:
+            if config.get("is_youtube"):
+                self._youtube_event("onYouTubeProgress", {"id": task_id, "state": "cancelled"})
+            return False
 
 
         is_yt = config.get("is_youtube", False)
@@ -968,10 +1206,10 @@ class AurionDownloader:
             q_str = str(quality).lower().strip()
             if q_str in ["max", "máx"]:
                 yt_target_height = 4320
-                format_selector = "bestvideo+bestaudio/best"
+                format_selector = "bestvideo[protocol=https]+bestaudio[protocol=https]/bestvideo+bestaudio/best"
             elif q_str in ["min", "144", "144p"]:
                 yt_target_height = 144
-                format_selector = "worstvideo+bestaudio/worst"
+                format_selector = "worstvideo[protocol=https]+bestaudio[protocol=https]/worstvideo+bestaudio/worst"
             else:
                 if q_str == "4k":
                     yt_target_height = 2160
@@ -984,6 +1222,7 @@ class AurionDownloader:
                 else:
                     yt_target_height = 1080
                 format_selector = (
+                    f"bestvideo[protocol=https][height<={yt_target_height}]+bestaudio[protocol=https]/"
                     f"bestvideo[height<={yt_target_height}]+bestaudio/"
                     f"best[height<={yt_target_height}]/"
                     f"bestvideo+bestaudio/"
@@ -1030,7 +1269,7 @@ class AurionDownloader:
                 clean_file_title = f"{clean_anime_base} - S{final_s:02d}E{ep_num:02d}"
 
         expected_final_path = os.path.join(dest_folder, f"{clean_file_title}.{fmt_choice}")
-        if self._skip_existing_output(task_id, expected_final_path, file_conflict_policy):
+        if self._skip_existing_output(task_id, expected_final_path, file_conflict_policy, is_yt):
             return True
 
         task_temp_dir = os.path.join(dest_folder, f".tmp_{task_id}")
@@ -1116,6 +1355,16 @@ class AurionDownloader:
                     else:
                         percent = round(min(98.0, raw_percent * 0.98), 1)
 
+                if is_yt:
+                    now = time.monotonic()
+                    if now - getattr(self, f"_p_{task_id}", 0) >= 0.2:
+                        setattr(self, f"_p_{task_id}", now)
+                        self._youtube_event("onYouTubeProgress", {
+                            "id": task_id, "state": "download", "percent": percent,
+                            "done": int(downloaded), "total": int(total), "speed": int(d.get("speed") or 0),
+                        })
+                    return
+
                 last_p = getattr(self, f"_p_{task_id}", 0)
                 if percent >= last_p:
                     setattr(self, f"_p_{task_id}", percent)
@@ -1138,10 +1387,10 @@ class AurionDownloader:
             elif d.get("status") == "finished":
                 if is_yt and not is_audio and current_stream_type["val"] == "video":
                     current_stream_type["val"] = "audio"
-                    if self.bridge and self.bridge._window:
-                        self.bridge._window.evaluate_js(
-                            f"window.updateDownloadProgress && window.updateDownloadProgress('{task_id}', 85, 'Pista de audio', 'Descargando audio...');"
-                        )
+                elif is_yt:
+                    self._youtube_event("onYouTubeProgress", {
+                        "id": task_id, "state": "convert" if is_audio else "merge", "percent": 97,
+                    })
                 else:
                     if self.bridge and self.bridge._window:
                         self.bridge._window.evaluate_js(
@@ -1183,6 +1432,7 @@ class AurionDownloader:
             'retry_sleep_functions': {'http': lambda n: 0.1, 'fragment': lambda n: 0.1},
             'hls_use_mpegts': True,
             'fixup': 'warn',
+            'match_filter': _reject_decoy,
             'postprocessors': postprocessors_list,
             'postprocessor_args': {'ffmpeg': ffmpeg_tolerant_args} if (postprocessors_list and not is_audio and not is_yt) else {},
             'ffmpeg_location': os.path.dirname(self.ffmpeg_path) if self.ffmpeg_path else None
@@ -1299,45 +1549,27 @@ class AurionDownloader:
             "peak_active_fragments": self.fragment_limiter.snapshot()["peak_active_fragments"],
         })
         try:
-            if self.bridge and self.bridge._window:
+            if is_yt:
+                self._youtube_event("onYouTubeProgress", {"id": task_id, "state": "start", "percent": 0})
+            elif self.bridge and self.bridge._window:
                 self.bridge._window.evaluate_js(
                     f"window.updateDownloadProgress && window.updateDownloadProgress('{task_id}', 1, 'Iniciando', 'Descargando...');"
                 )
 
             info = None
+            yt_label = None
             if "mega.nz" in url.lower():
                 mega_out = os.path.join(task_temp_dir, f"{clean_file_title}.{fmt_choice}")
                 ok_mega = self._download_mega_native(url, mega_out, task_id)
                 if not ok_mega:
                     raise Exception("No se pudo desencriptar o descargar el stream de MEGA")
             elif is_yt:
-                root_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-                appdata_cookie = os.path.join(
-                    get_app_data_dir(),
-                    '.yt_session.dpapi'
+                yt_label = self._download_youtube(
+                    url, config, task_id, task_temp_dir, clean_file_title, rate_limit_bytes
                 )
-                local_cookie = os.path.join(root_dir, 'cookies.txt')
+                active_cookie_file = None if yt_label else self._youtube_cookie_file(task_temp_dir)
 
-                active_cookie_file = None
-                # El archivo de sesión se mantiene cifrado en AppData. Solo se descifra
-                # a una copia temporal de esta tarea para que yt-dlp pueda leerlo.
-                if os.path.isfile(appdata_cookie) and os.path.getsize(appdata_cookie) > 100:
-                    try:
-                        cookie_bytes = read_protected_file(appdata_cookie)
-                        if (
-                            len(cookie_bytes) <= 512 * 1024
-                            and cookie_bytes.startswith(b"# Netscape HTTP Cookie File")
-                        ):
-                            safe_tmp_cookie = os.path.join(task_temp_dir, 'yt_cookies.txt')
-                            with open(safe_tmp_cookie, 'wb') as cookie_output:
-                                cookie_output.write(cookie_bytes)
-                            active_cookie_file = safe_tmp_cookie
-                    except Exception as cookie_error:
-                        print(f"[Core] No se pudo descifrar la sesión local de YouTube: {cookie_error}")
-                elif os.path.isfile(local_cookie) and os.path.getsize(local_cookie) > 100:
-                    active_cookie_file = local_cookie
-
-                yt_attempts = [
+                yt_attempts = [] if yt_label else [
                     # 1. Motor Directo Nativo
                     {'name': 'Motor Nativo Directo', 'use_cookies': False, 'clients': None},
                     # 2. Rescate con copia segura de sesión
@@ -1373,11 +1605,34 @@ class AurionDownloader:
 
                 if last_err is not None:
                     raise last_err
+            elif (
+                profile.short_ranges
+                and self._download_short_ranges(
+                    url,
+                    custom_http_headers,
+                    os.path.join(task_temp_dir, f"{clean_file_title}.mp4"),
+                    task_id,
+                    max(1, min(4, configured_aria_conns or 4)),
+                    progress_hook,
+                    rate_limit_bytes,
+                )
+            ):
+                pass
             else:
                 try:
-                    info = self._extract_with_yt_dlp(
-                        ydl_opts, url, task_id, use_fragment_limiter=is_segmented_stream
-                    )
+                    if profile.live_aria2:
+                        self._download_live_aria2(
+                            url,
+                            custom_http_headers,
+                            os.path.join(task_temp_dir, f"{clean_file_title}.mp4"),
+                            task_id,
+                            aria_args,
+                            progress_hook,
+                        )
+                    else:
+                        info = self._extract_with_yt_dlp(
+                            ydl_opts, url, task_id, use_fragment_limiter=is_segmented_stream
+                        )
                 except Exception as dl_err:
                     err_str = str(dl_err)
                     if "TASK_CANCELLED_BY_USER" in err_str:
@@ -1472,7 +1727,7 @@ class AurionDownloader:
                 height = info.get('height') or 'N/A'
                 if height == 'N/A' and info.get('requested_downloads'):
                     height = info['requested_downloads'][0].get('height') or 'N/A'
-            final_res_label = f"{height}p" if height != 'N/A' else None
+            final_res_label = yt_label or (f"{height}p" if height != 'N/A' else None)
             clean_name_check = "".join(c for c in title if c not in r'\/:*?"<>|').strip() or "video"
 
             generated_files = [f for f in os.listdir(task_temp_dir) if not f.endswith('.part') and not f.startswith('.')]
@@ -1483,7 +1738,7 @@ class AurionDownloader:
                 source_temp = os.path.join(task_temp_dir, generated_files[0])
 
                 # Si el usuario activó el Recorte de Clips en YouTube, recortar localmente en 0.2s con FFmpeg (-c copy)
-                if is_yt:
+                if is_yt and not yt_label:
                     clip_start = str(config.get("clip_start") or "").strip()
                     clip_end = str(config.get("clip_end") or "").strip()
                     if clip_start or clip_end:
@@ -1493,57 +1748,57 @@ class AurionDownloader:
                 if not is_segmented_stream and not is_yt and source_ext:
                     final_file_path = os.path.join(dest_folder, f"{clean_name_check}{source_ext}")
 
-                if os.path.exists(final_file_path):
-                    if file_conflict_policy == "skip":
-                        if self._skip_existing_output(task_id, final_file_path, file_conflict_policy):
-                            try:
-                                os.remove(source_temp)
-                            except OSError:
-                                pass
-                            return True
-                        raise FileExistsError(
-                            f"Ya existe una ruta de destino que no es un archivo: {final_file_path}"
-                        )
-                    elif file_conflict_policy == "rename":
-                        base_root, ext_part = os.path.splitext(final_file_path)
-                        counter = 1
-                        while os.path.exists(f"{base_root} ({counter}){ext_part}"):
-                            counter += 1
-                        final_file_path = f"{base_root} ({counter}){ext_part}"
-                    else:
-                        for _ in range(5):
-                            try:
-                                os.chmod(final_file_path, stat.S_IWRITE)
-                                os.remove(final_file_path)
-                                break
-                            except Exception:
-                                time.sleep(0.2)
-                        if os.path.exists(final_file_path):
+                with self._final_name_lock:
+                    if os.path.exists(final_file_path):
+                        if file_conflict_policy == "skip":
+                            if self._skip_existing_output(task_id, final_file_path, file_conflict_policy, is_yt):
+                                try:
+                                    os.remove(source_temp)
+                                except OSError:
+                                    pass
+                                return True
+                            raise FileExistsError(
+                                f"Ya existe una ruta de destino que no es un archivo: {final_file_path}"
+                            )
+                        elif file_conflict_policy == "rename":
                             base_root, ext_part = os.path.splitext(final_file_path)
-                            final_file_path = f"{base_root}_{int(time.time())}{ext_part}"
+                            counter = 1
+                            while os.path.exists(f"{base_root} ({counter}){ext_part}"):
+                                counter += 1
+                            final_file_path = f"{base_root} ({counter}){ext_part}"
+                        else:
+                            for _ in range(5):
+                                try:
+                                    os.chmod(final_file_path, stat.S_IWRITE)
+                                    os.remove(final_file_path)
+                                    break
+                                except Exception:
+                                    time.sleep(0.2)
+                            if os.path.exists(final_file_path):
+                                base_root, ext_part = os.path.splitext(final_file_path)
+                                final_file_path = f"{base_root}_{int(time.time())}{ext_part}"
 
-                if os.path.exists(source_temp):
-                    try:
-                        shutil.move(source_temp, final_file_path)
-                    except Exception:
+                    if os.path.exists(source_temp):
                         try:
-                            shutil.copy2(source_temp, final_file_path)
-                            os.remove(source_temp)
-                        except Exception as move_err:
-                            print(f"[Core] Error final moviendo archivo: {move_err}")
+                            shutil.move(source_temp, final_file_path)
+                        except Exception:
+                            try:
+                                shutil.copy2(source_temp, final_file_path)
+                                os.remove(source_temp)
+                            except Exception as move_err:
+                                print(f"[Core] Error final moviendo archivo: {move_err}")
 
             real_file_bytes = 0
             if os.path.exists(final_file_path):
                 real_file_bytes = os.path.getsize(final_file_path)
-                if not final_res_label:
-                    probe_res = self._probe_resolution_ffprobe(final_file_path, {})
-                    if probe_res:
-                        final_res_label = probe_res
+                if not yt_label and not (is_yt and is_audio):
+                    # Manda lo que mide el archivo, no lo que anunciaba la web
+                    final_res_label = self._read_file_resolution(final_file_path) or final_res_label
 
             print("\n=======================================================")
             print(f"[Core Telemetría] {title}")
             print(f"   -> Archivo generado: {os.path.basename(final_file_path)}")
-            print(f"   -> Resolución Real: {final_res_label or '1080p'}")
+            print(f"   -> Resolución Real: {final_res_label or 'desconocida'}")
             elapsed_seconds = max(time.monotonic() - transfer_started_at, 0.001)
             average_speed_mb = (real_file_bytes / (1024 * 1024)) / elapsed_seconds
             elapsed_label = f"{int(elapsed_seconds // 60):02d}:{elapsed_seconds % 60:05.2f}"
@@ -1551,10 +1806,8 @@ class AurionDownloader:
             print(f"   -> Tiempo total: {elapsed_label} | Media efectiva: {average_speed_mb:.2f} MB/s")
             print("=======================================================\n")
 
-            if final_res_label and self.bridge and self.bridge._window:
-                self.bridge._window.evaluate_js(
-                    f"window.updateTaskMetadata && window.updateTaskMetadata('{task_id}', null, '{final_res_label}');"
-                )
+            if self.bridge and self.bridge._window:
+                self._show_real_file_info(self.bridge._window, task_id, real_file_bytes, final_res_label)
 
             min_size_threshold = 20 * 1024 if is_yt else 1 * 1024 * 1024
             if real_file_bytes < min_size_threshold:
@@ -1572,7 +1825,11 @@ class AurionDownloader:
                         os.remove(final_file_path)
                 except Exception:
                     pass
-                if self.bridge and self.bridge._window:
+                if is_yt:
+                    self._youtube_event("onYouTubeProgress", {
+                        "id": task_id, "state": "error", "message": "YouTube ha entregado un archivo vacío.",
+                    })
+                elif self.bridge and self.bridge._window:
                     self.bridge._window.evaluate_js(
                         f"window.updateDownloadProgress && window.updateDownloadProgress('{task_id}', 0, 'Fallo', 'Stream inválido');"
                     )
@@ -1595,7 +1852,7 @@ class AurionDownloader:
 
             if self.bridge and hasattr(self.bridge, 'db') and self.bridge.db:
                 rec_mode = "youtube" if is_yt else config.get("active_mode", "anime")
-                rec_res = "MP3" if (is_yt and is_audio) else (final_res_label or f"{quality}p")
+                rec_res = "MP3" if (is_yt and is_audio) else (final_res_label or "")
                 self.bridge.db.log_download(
                     title=os.path.splitext(os.path.basename(final_file_path))[0],
                     mode=rec_mode,
@@ -1605,7 +1862,13 @@ class AurionDownloader:
                     source_url=url
                 )
 
-            if self.bridge and self.bridge._window:
+            if is_yt:
+                self._youtube_event("onYouTubeProgress", {
+                    "id": task_id, "state": "done", "percent": 100, "bytes": real_file_bytes,
+                    "label": "MP3" if is_audio else (final_res_label or ""),
+                    "path": os.path.abspath(final_file_path),
+                })
+            elif self.bridge and self.bridge._window:
                 self.bridge._window.evaluate_js(
                     f"window.updateRealSizeOnly && window.updateRealSizeOnly('{task_id}', {real_file_bytes});"
                 )
@@ -1624,7 +1887,9 @@ class AurionDownloader:
                     "peak_active_fragments": self.fragment_limiter.snapshot()["peak_active_fragments"],
                 })
                 print(f"[Core] Descarga cancelada: {title}")
-                if self.bridge and self.bridge._window:
+                if is_yt:
+                    self._youtube_event("onYouTubeProgress", {"id": task_id, "state": "cancelled"})
+                elif self.bridge and self.bridge._window:
                     self.bridge._window.evaluate_js(
                         f"window.updateDownloadProgress && window.updateDownloadProgress('{task_id}', 0, 'Cancelado', 'Cancelado');"
                     )
@@ -1643,7 +1908,13 @@ class AurionDownloader:
                 traceback.print_exc()
                 with self.lock:
                     self.cancelled_tasks.discard(task_id)
-                if self.bridge and self.bridge._window:
+                if is_yt:
+                    readable = isinstance(e, (YouTubeError, YouTubeMediaError))
+                    self._youtube_event("onYouTubeProgress", {
+                        "id": task_id, "state": "error",
+                        "message": str(e) if readable else friendly_error(e),
+                    })
+                elif self.bridge and self.bridge._window:
                     self.bridge._window.evaluate_js(
                         f"window.updateDownloadProgress && window.updateDownloadProgress('{task_id}', 0, 'Error', 'Error');"
                     )

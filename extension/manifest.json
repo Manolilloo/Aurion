@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Aurion Link Sniffer",
-  "version": "3.0",
+  "version": "3.4.0",
   "description": "Detector multimedia universal Liquid Glass (URL + MIME Sniffer) para Aurion Desktop",
   "icons": {
     "16": "icon16.png",
+    "32": "icon32.png",
     "48": "icon48.png",
     "128": "icon128.png"
   },
@@ -15,7 +16,8 @@
     "scripting",
     "storage",
     "cookies",
-    "alarms"
+    "alarms",
+    "declarativeNetRequestWithHostAccess"
   ],
   "host_permissions": [
     "<all_urls>",
@@ -43,10 +45,8 @@
         "<all_urls>"
       ],
       "js": [
+        "player_bar.js",
         "content.js"
-      ],
-      "css": [
-        "content.css"
       ],
       "all_frames": true,
       "match_about_blank": true,
@@ -55,9 +55,10 @@
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Aurion Sniffer v3.0",
+    "default_title": "Aurion Sniffer v3.4.0",
     "default_icon": {
       "16": "icon16.png",
+      "32": "icon32.png",
       "48": "icon48.png",
       "128": "icon128.png"
     }

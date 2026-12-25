@@ -35,7 +35,7 @@ class AurionDatabase:
                             id INTEGER PRIMARY KEY AUTOINCREMENT,
                             title TEXT NOT NULL,
                             mode TEXT NOT NULL,
-                            resolution TEXT DEFAULT '1080p',
+                            resolution TEXT DEFAULT '',
                             size_bytes INTEGER DEFAULT 0,
                             file_path TEXT NOT NULL,
                             source_url TEXT DEFAULT '',
@@ -61,7 +61,7 @@ class AurionDatabase:
                     """, (
                         str(title or "Archivo"),
                         str(mode or "anime").lower(),
-                        str(resolution or "1080p"),
+                        str(resolution or ""),
                         int(size_bytes or 0),
                         str(file_path or ""),
                         str(source_url or ""),
@@ -111,6 +111,7 @@ class AurionDatabase:
                             "resolution": r["resolution"],
                             "size_bytes": r["size_bytes"],
                             "file_path": f_path,
+                            "source_url": r["source_url"] or "",
                             "file_exists": bool(f_path and os.path.exists(f_path)),
                             "created_at": r["created_at"]
                         })
@@ -138,6 +139,19 @@ class AurionDatabase:
             except Exception as e:
                 print(f"[Database] Error consultando historial: {e}")
                 return {"items": [], "stats": {"total_count": 0, "total_bytes": 0, "anime_count": 0, "movie_count": 0, "yt_count": 0}}
+
+    def get_known_resolutions(self):
+        """Calidad anotada de cada descarga, por (ruta, tamaño) del archivo."""
+        with self._lock:
+            try:
+                with closing(self._get_conn()) as conn, conn:
+                    rows = conn.execute(
+                        "SELECT file_path, size_bytes, resolution FROM download_history WHERE resolution != '' ORDER BY id"
+                    ).fetchall()
+                return {(os.path.normcase(r["file_path"]), r["size_bytes"]): r["resolution"] for r in rows}
+            except Exception as e:
+                print(f"[Database] Error leyendo calidades: {e}")
+                return {}
 
     def delete_entry(self, entry_id: int):
         with self._lock:

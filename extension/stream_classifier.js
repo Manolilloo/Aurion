@@ -29,8 +29,10 @@ function classifyStreamUrl(rawUrl, contentType = "") {
 
   // Explicit audio rendition names (for example audio_es_2c_128k_aac.mp4)
   // and audio MIME types must never be offered as standalone video sources.
-  const isAudioOnly = mime.startsWith("audio/")
-    || /^(?:audio|sound|voice)(?:[._-]|$)/i.test(filename);
+  // "index-a1.m3u8" is the audio track of a stream split into index-a1 and index-v1.
+  const isAudioOnly = (mime.startsWith("audio/") && !isManifest)
+    || /^(?:audio|sound|voice)(?:[._-]|$)/i.test(filename)
+    || /^index(?:-a\d+)+\.(?:m3u8|txt)$/i.test(filename);
 
   let kind = "unknown";
   if (isDash) kind = "dash";
@@ -62,9 +64,40 @@ function classifyStreamUrl(rawUrl, contentType = "") {
   };
 }
 
+const IGNORED_FILE_EXTENSION = /\.(?:ts|m4s|aac|vtt|srt|key|css|png|jpe?g|gif|svg|woff2?)$/i;
+const IGNORED_SEGMENT = /\/(?:(?:init|seg|segment|frag|fragment)(?:[-_.]?[av]?\d[\w.-]*)?|chunk[-_.]?\w*\d[\w.-]*)\.(?:mp4|webm|mkv)$/i;
+const IGNORED_HOST = /(?:doubleclick|googlesyndication|google-analytics|popads|exoclick)/i;
+const IGNORED_PATH = /\/(?:ads?|analytics|ping)(?:\/|$)|\/vast\.xml$|preroll/i;
+const EMBED_PAGE_PATH = /\/(?:embed|e)\/|\/embed\.html$/i;
+
+/*
+ * Discards segments, page assets, ads and embed pages. Every rule looks at the host or
+ * the path separately, so a domain or a query parameter cannot trigger a path rule.
+ */
+function shouldIgnoreMediaUrl(rawUrl, contentType = "") {
+  let parsed;
+  try {
+    parsed = new URL(String(rawUrl || ""));
+  } catch (_) {
+    return true;
+  }
+
+  if (!["http:", "https:"].includes(parsed.protocol)) return true;
+  if (["127.0.0.1:6800", "localhost:6800"].includes(parsed.host)) return true;
+  if (IGNORED_HOST.test(parsed.hostname)) return true;
+  if (IGNORED_FILE_EXTENSION.test(parsed.pathname)) return true;
+  if (IGNORED_SEGMENT.test(parsed.pathname)) return true;
+  if (IGNORED_PATH.test(parsed.pathname)) return true;
+
+  if (!EMBED_PAGE_PATH.test(parsed.pathname)) return false;
+  const classification = classifyStreamUrl(rawUrl, contentType);
+  return !classification.isManifest && !classification.isVideoCandidate;
+}
+
 if (typeof globalThis !== "undefined") {
   globalThis.classifyStreamUrl = classifyStreamUrl;
+  globalThis.shouldIgnoreMediaUrl = shouldIgnoreMediaUrl;
 }
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { classifyStreamUrl };
+  module.exports = { classifyStreamUrl, shouldIgnoreMediaUrl };
 }

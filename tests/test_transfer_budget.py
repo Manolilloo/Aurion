@@ -201,6 +201,7 @@ class SharedFragmentLimiterTests(unittest.TestCase):
     def test_yt_dlp_fragment_hook_holds_a_slot_during_download(self):
         from yt_dlp.downloader.fragment import FragmentFD
 
+        install_yt_dlp_fragment_limiter()
         limiter = SharedFragmentLimiter(total_slots=1)
         observations = {}
         fake_downloader = object.__new__(FragmentFD)

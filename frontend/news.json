@@ -1,0 +1,94 @@
+[
+{
+  "version": "2.0.0",
+  "date": "2026-12-25",
+  "title": "Anime y YouTube, nuevos de arriba abajo. Y Aurion se actualiza sola.",
+  "items": [
+    {
+      "kind": "new",
+      "title": "Anime, de arriba abajo",
+      "text": "Cada serie es un tomo. Ábrelo y elige en qué web ver los episodios."
+    },
+    {
+      "kind": "new",
+      "title": "Temporadas",
+      "text": "Todas las entregas de un anime en una balda, en orden. Las películas y OVAs llevan su disco."
+    },
+    {
+      "kind": "new",
+      "title": "Openings",
+      "text": "Al elegir una serie suena su opening en el vinilo."
+    },
+    {
+      "kind": "new",
+      "title": "Estantería",
+      "text": "Enseña los episodios que hay de verdad en tu carpeta."
+    },
+    {
+      "kind": "new",
+      "title": "Descubrir",
+      "text": "Animes que no tienes, elegidos por los que ya hay en tu carpeta."
+    },
+    {
+      "kind": "new",
+      "title": "Estrenos",
+      "text": "Un calendario con lo que sale cada día y los episodios de lo tuyo."
+    },
+    {
+      "kind": "new",
+      "title": "VerAnime",
+      "text": "Una web más, con audio latino y castellano."
+    },
+    {
+      "kind": "new",
+      "title": "YouTube, una línea",
+      "text": "Escribes sobre ella, la coges por las puntas para recortar y se llena al descargar."
+    },
+    {
+      "kind": "new",
+      "title": "Se actualiza sola",
+      "text": "Descarga solo lo que cambia, avisa y se reinicia. Sin instaladores."
+    },
+    {
+      "kind": "better",
+      "title": "Búsqueda",
+      "text": "Agrupa los resultados por anime y ordena las temporadas de la primera a la última."
+    },
+    {
+      "kind": "better",
+      "title": "Colores",
+      "text": "Toda la sección toma la paleta de la portada que elijas."
+    },
+    {
+      "kind": "better",
+      "title": "Ventana",
+      "text": "Se estira, se encaja en los bordes de la pantalla y al maximizarla se ve todo más grande."
+    },
+    {
+      "kind": "better",
+      "title": "Extensión",
+      "text": "Un botón bajo el reproductor manda el episodio a Aurion, y un asistente te ayuda a ponerla."
+    },
+    {
+      "kind": "better",
+      "title": "Tutorial",
+      "text": "Te acompaña en tu primera descarga en vez de enseñarte una demostración."
+    },
+    {
+      "kind": "fixed",
+      "title": "Calidad y tamaño reales",
+      "text": "La cola y la carpeta dicen lo mismo que el vídeo."
+    },
+    {
+      "kind": "fixed",
+      "title": "Títulos y temporadas",
+      "text": "Cada episodio va a su serie aunque mezcles enlaces de varias."
+    },
+    {
+      "kind": "fixed",
+      "title": "Descargas",
+      "text": "Aguantan mejor los cortes de conexión. En YouTube, el recorte es exacto y el tamaño es el real."
+    }
+  ]
+}
+]

@@ -1,21 +1,49 @@
 const tabMediaData = {};
 const processedTabUrls = {};
+// Direcciones que son parte de otro vídeo ya listado: variantes, pistas y redirecciones.
+const hiddenTabUrls = {};
+const redirectedFrom = {};
 const MAX_PROCESSED_URLS_PER_TAB = 500;
 
 const VIDEO_STREAM_REGEX = /\.(m3u8|mpd)(\?|$)|[\/=](playlist|master|manifest|chunklist|index-f\d+)[^\/]*\.(m3u8|txt|mpd|urlset)/i;
 const DIRECT_VIDEO_REGEX = /\.(mp4|webm|mkv)(\?|$)|\/get_video\?|\/dl\?.*mime=video|\/videoplayback\?/i;
 
-const IGNORED_PATTERNS = [
-  '.ts', '.m4s', '.aac', '.vtt', '.srt', '.key', '.css', '.png', '.jpg', '.jpeg', '.gif', '.svg', '.woff',
-  'doubleclick', 'googlesyndication', 'google-analytics', '/ad/', '/ads/', 'popads', 'exoclick',
-  '/embed/', '/e/', 'embed.html', '/analytics', '/ping', 'vast.xml', 'preroll'
-];
+// Páginas, no vídeos: un reproductor puede llamarse /e/abc/episodio.mp4 y ser HTML.
+const DOCUMENT_REQUEST_TYPES = new Set(['main_frame', 'sub_frame']);
 
-function shouldIgnoreUrl(url) {
-  const u = url.toLowerCase();
-  if (u.startsWith('blob:') || u.startsWith('data:') || u.includes('127.0.0.1:6800')) return true;
-  if (/\.(ts|m4s)(\?|$)/i.test(u)) return true;
-  return IGNORED_PATTERNS.some(p => u.includes(p));
+// Chrome duerme la extensión a los pocos segundos de no usarla y borra sus variables.
+// Lo detectado se guarda en la sesión del navegador, que se vacía al cerrarlo.
+const MEDIA_STATE_PREFIX = 'media:';
+
+const mediaStateReady = (async () => {
+  try {
+    const stored = await chrome.storage.session.get(null);
+    for (const [key, state] of Object.entries(stored || {})) {
+      if (!key.startsWith(MEDIA_STATE_PREFIX) || !Array.isArray(state?.media)) continue;
+      const tabId = key.slice(MEDIA_STATE_PREFIX.length);
+      tabMediaData[tabId] = state.media;
+      hiddenTabUrls[tabId] = new Set(state.hidden || []);
+      processedTabUrls[tabId] = new Map(state.media.map((entry) => [entry.url, entry.bytes || 0]));
+    }
+  } catch (_) {}
+})();
+
+function saveTabMedia(tabId) {
+  chrome.storage.session.set({
+    [MEDIA_STATE_PREFIX + tabId]: {
+      media: tabMediaData[tabId] || [],
+      hidden: [...(hiddenTabUrls[tabId] || [])]
+    }
+  }).catch(() => {});
+}
+
+async function forgetTab(tabId) {
+  await mediaStateReady;
+  delete tabMediaData[tabId];
+  delete processedTabUrls[tabId];
+  delete hiddenTabUrls[tabId];
+  delete redirectedFrom[tabId];
+  chrome.storage.session.remove(MEDIA_STATE_PREFIX + tabId).catch(() => {});
 }
 
 function extractResolutionFromUrl(url) {
@@ -62,6 +90,53 @@ function resolveServerName(url, protocol = 'http', contentType = '') {
 
 importScripts("manifest_parser.js", "response_limits.js", "stream_classifier.js");
 
+// fetch() no permite fijar Referer ni Origin: Chrome los descarta sin avisar. Se añaden con
+// una regla temporal que solo afecta a esta dirección y a las peticiones de la extensión.
+let nextRefererRuleId = 1;
+
+async function addRefererRule(url, refererUrl) {
+  try {
+    const target = new URL(url);
+    const referer = new URL(refererUrl);
+    if (!['http:', 'https:'].includes(referer.protocol)) return 0;
+
+    const requestHeaders = [{ header: 'referer', operation: 'set', value: referer.origin + '/' }];
+    if (referer.origin !== target.origin) {
+      requestHeaders.push({ header: 'origin', operation: 'set', value: referer.origin });
+    }
+
+    target.hash = '';
+    const id = nextRefererRuleId++;
+    await chrome.declarativeNetRequest.updateSessionRules({
+      removeRuleIds: [id],
+      addRules: [{
+        id,
+        action: { type: 'modifyHeaders', requestHeaders },
+        condition: {
+          urlFilter: '|' + target.href,
+          initiatorDomains: [chrome.runtime.id],
+          resourceTypes: ['xmlhttprequest'],
+          tabIds: [chrome.tabs.TAB_ID_NONE]
+        }
+      }]
+    });
+    return id;
+  } catch (_) {
+    return 0;
+  }
+}
+
+async function fetchWithReferer(url, refererUrl, options) {
+  const ruleId = await addRefererRule(url, refererUrl);
+  try {
+    return await fetch(url, options);
+  } finally {
+    if (ruleId) {
+      chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds: [ruleId] }).catch(() => {});
+    }
+  }
+}
+
 async function inspectManifest(url, refererUrl = '') {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 3000);
@@ -72,18 +147,9 @@ async function inspectManifest(url, refererUrl = '') {
       return { res: 'Auto', bytes: 0 };
     }
 
-    const headers = { 'Accept': '*/*' };
-    if (refererUrl) {
-      try {
-        const u = new URL(refererUrl);
-        headers['Referer'] = u.origin + '/';
-        headers['Origin'] = u.origin;
-      } catch (_) {}
-    }
-
-    const resp = await fetch(url, {
+    const resp = await fetchWithReferer(url, refererUrl, {
       method: 'GET',
-      headers,
+      headers: { 'Accept': '*/*' },
       signal: controller.signal,
       redirect: 'follow'
     });
@@ -102,7 +168,7 @@ async function inspectManifest(url, refererUrl = '') {
     // El timeout permanece activo durante toda la lectura y el cuerpo tiene un límite estricto.
     const text = await readBoundedResponseText(resp, 2 * 1024 * 1024);
 
-    return parseMediaManifest(url, text);
+    return { ...parseMediaManifest(url, text), variants: parseHlsVariants(text, finalUrl.href) };
   } catch (_) {
     return { res: 'Auto', bytes: 0 };
   } finally {
@@ -110,8 +176,140 @@ async function inspectManifest(url, refererUrl = '') {
   }
 }
 
-async function registerDetectedStream(tabId, frameId, rawUrl, initiator = '', knownBytes = 0, isManifestHint = false, contentType = '') {
-  if (tabId < 0 || shouldIgnoreUrl(rawUrl)) return;
+// El tamaño llega con las cabeceras, cuando la dirección ya se ha visto.
+function updateKnownBytes(tabId, url, bytes) {
+  const sizes = processedTabUrls[tabId];
+  if (!(bytes > 0) || sizes.get(url) === bytes) return;
+  sizes.set(url, bytes);
+
+  const entry = (tabMediaData[tabId] || []).find((item) => item.url === url);
+  if (!entry || entry.bytes === bytes) return;
+  entry.bytes = bytes;
+  saveTabMedia(tabId);
+  notifyTab(tabId, entry.frameId);
+}
+
+function notifyTab(tabId, frameId = 0) {
+  const mediaList = tabMediaData[tabId] || [];
+  chrome.tabs.sendMessage(tabId, {
+    type: 'AURION_MEDIA_DETECTED',
+    media: mediaList[0] || null,
+    mediaList,
+    frameId
+  }, { frameId: 0 }).catch(() => {});
+}
+
+// Marca las direcciones ocultas que valen con cualquier parámetro.
+const ANY_QUERY = '*';
+
+function withoutQuery(url) {
+  return url.split(/[?#]/, 1)[0];
+}
+
+function isHiddenUrl(tabId, url) {
+  const hidden = hiddenTabUrls[tabId];
+  return Boolean(hidden) && (hidden.has(url) || hidden.has(ANY_QUERY + withoutQuery(url)));
+}
+
+function hideUrls(tabId, urls) {
+  const hidden = hiddenTabUrls[tabId] ||= new Set();
+  for (const url of urls) {
+    if (hidden.size >= MAX_PROCESSED_URLS_PER_TAB) hidden.delete(hidden.values().next().value);
+    hidden.add(url);
+  }
+}
+
+// Las variantes se piden con otro token: se comparan sin parámetros, salvo que solo
+// se distingan del manifiesto maestro precisamente por ellos.
+function hideVariants(tabId, masterUrl, variants) {
+  const master = withoutQuery(masterUrl);
+  hideUrls(tabId, variants
+    .filter((url) => url !== masterUrl)
+    .map((url) => (withoutQuery(url) === master ? url : ANY_QUERY + withoutQuery(url))));
+}
+
+// Pregunta al documento que pidió el vídeo si sigue en la página y si se ve.
+async function getDocumentState(tabId, documentId) {
+  if (!documentId) return 'visible';
+  let timer;
+  try {
+    const reply = await Promise.race([
+      chrome.tabs.sendMessage(tabId, { type: 'AURION_FRAME_STATE' }, { documentId }),
+      new Promise((resolve) => { timer = setTimeout(resolve, 500); })
+    ]);
+    return reply?.visible === false ? 'hidden' : 'visible';
+  } catch (_) {
+    // Nadie responde: o ya no existe, o se abrió antes de recargar la extensión.
+    try {
+      await chrome.scripting.executeScript({
+        target: { tabId, documentIds: [documentId] },
+        func: () => true
+      });
+      return 'visible';
+    } catch (_) {
+      return 'gone';
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function compareMedia(states) {
+  const protocolRank = { dash: 3, hls: 2 };
+  const rank = (entry) => [
+    states.get(entry.documentId) === 'hidden' ? 0 : 1,
+    protocolRank[entry.protocol] || 1,
+    entry.resolution !== 'Auto' ? 1 : 0,
+    entry.timestamp
+  ];
+  return (a, b) => {
+    const left = rank(a);
+    const right = rank(b);
+    const index = left.findIndex((value, i) => value !== right[i]);
+    return index < 0 ? 0 : right[index] - left[index];
+  };
+}
+
+/*
+ * Al cambiar de servidor, la web quita un reproductor y pone otro. Se olvida lo que
+ * pidió el que ya no está y se deja primero lo que se está viendo.
+ */
+async function refreshTabMedia(tabId) {
+  await mediaStateReady;
+  const known = tabMediaData[tabId];
+  if (!known || known.length === 0) return false;
+
+  const documents = [...new Set(known.map((entry) => entry.documentId))];
+  const states = new Map(await Promise.all(
+    documents.map(async (id) => [id, await getDocumentState(tabId, id)])
+  ));
+
+  const current = tabMediaData[tabId];
+  if (!current) return false;
+  const before = current.map((entry) => entry.url).join('\n');
+  const next = current.filter((entry) => {
+    if (states.get(entry.documentId) !== 'gone') return !isHiddenUrl(tabId, entry.url);
+    // Si se vuelve a ese servidor, su vídeo debe poder detectarse otra vez.
+    processedTabUrls[tabId]?.delete(entry.url);
+    return false;
+  });
+  tabMediaData[tabId] = next.sort(compareMedia(states)).slice(0, 12);
+  if (tabMediaData[tabId].map((entry) => entry.url).join('\n') === before) return false;
+  saveTabMedia(tabId);
+  return true;
+}
+
+async function addMediaEntry(tabId, entry) {
+  const others = (tabMediaData[tabId] || []).filter((item) => item.url !== entry.url);
+  tabMediaData[tabId] = [entry, ...others];
+  await refreshTabMedia(tabId);
+  saveTabMedia(tabId);
+  notifyTab(tabId, entry.frameId);
+}
+
+async function registerDetectedStream(tabId, frameId, rawUrl, initiator = '', knownBytes = 0, isManifestHint = false, contentType = '', documentId = undefined) {
+  if (tabId < 0 || shouldIgnoreMediaUrl(rawUrl, contentType)) return;
+  await mediaStateReady;
 
   // Forzar master.m3u8 para desbloquear siempre la pista 1080p de máxima velocidad
   let effectiveUrl = rawUrl;
@@ -120,26 +318,35 @@ async function registerDetectedStream(tabId, frameId, rawUrl, initiator = '', kn
   }
 
   const classification = classifyStreamUrl(effectiveUrl, contentType);
-  if (classification.isAudioOnly) return;
+  if (classification.isAudioOnly || isHiddenUrl(tabId, effectiveUrl)) return;
 
-  if (!processedTabUrls[tabId]) processedTabUrls[tabId] = new Set();
+  const isManifest = isManifestHint || classification.isManifest || VIDEO_STREAM_REGEX.test(effectiveUrl);
+  // En un manifiesto, la cabecera da el tamaño de la lista y no el del vídeo.
+  const videoBytes = isManifest ? 0 : knownBytes;
+
+  if (!processedTabUrls[tabId]) processedTabUrls[tabId] = new Map();
   const seenUrls = processedTabUrls[tabId];
-  if (seenUrls.has(effectiveUrl)) return;
+  if (seenUrls.has(effectiveUrl)) {
+    updateKnownBytes(tabId, effectiveUrl, videoBytes);
+    return;
+  }
   if (seenUrls.size >= MAX_PROCESSED_URLS_PER_TAB) {
-    const oldestUrl = seenUrls.values().next().value;
+    const oldestUrl = seenUrls.keys().next().value;
     if (oldestUrl !== undefined) seenUrls.delete(oldestUrl);
   }
-  seenUrls.add(effectiveUrl);
+  seenUrls.set(effectiveUrl, videoBytes);
 
-  let pageUrl = initiator || '';
+  // Un iframe aislado se identifica como "null", que no sirve como página de origen.
+  if (!/^https?:/i.test(initiator || '')) initiator = '';
+  let pageUrl = initiator;
   try {
     const currentTab = await chrome.tabs.get(tabId);
     if (!pageUrl && currentTab && currentTab.url) pageUrl = currentTab.url;
   } catch (_) {}
 
-  const isManifest = isManifestHint || classification.isManifest || VIDEO_STREAM_REGEX.test(effectiveUrl);
-  let streamProtocol = classification.protocol;
-  let probe = { res: 'Auto', bytes: knownBytes || 0 };
+  // Hay listas HLS que se llaman .txt; si no se pueden leer, siguen siendo HLS.
+  let streamProtocol = isManifest && classification.protocol === 'http' ? 'hls' : classification.protocol;
+  let probe = { res: 'Auto', bytes: videoBytes };
 
   if (isManifest) {
     const mProbe = await inspectManifest(effectiveUrl, initiator || pageUrl);
@@ -148,11 +355,12 @@ async function registerDetectedStream(tabId, frameId, rawUrl, initiator = '', kn
     }
     if (mProbe.res !== 'Auto') probe.res = mProbe.res;
     if (mProbe.bytes > 0) probe.bytes = mProbe.bytes;
+    if (mProbe.variants?.length) hideVariants(tabId, effectiveUrl, mProbe.variants);
   } else if (probe.bytes === 0) {
       const headController = new AbortController();
       const headTimeout = setTimeout(() => headController.abort(), 3000);
       try {
-        const headResp = await fetch(effectiveUrl, {
+        const headResp = await fetchWithReferer(effectiveUrl, pageUrl, {
           method: 'HEAD',
           signal: headController.signal,
           redirect: 'follow'
@@ -163,6 +371,7 @@ async function registerDetectedStream(tabId, frameId, rawUrl, initiator = '', kn
       } finally {
         clearTimeout(headTimeout);
       }
+      probe.bytes = seenUrls.get(effectiveUrl) || probe.bytes;
   }
 
   if (probe.res === 'Auto') {
@@ -170,9 +379,11 @@ async function registerDetectedStream(tabId, frameId, rawUrl, initiator = '', kn
     if (urlRes) probe.res = urlRes;
   }
 
-  if (!tabMediaData[tabId]) tabMediaData[tabId] = [];
+  // Mientras se consultaba, el maestro pudo revelar que esto era una de sus partes.
+  if (isHiddenUrl(tabId, effectiveUrl)) return;
+  hideUrls(tabId, redirectedFrom[tabId]?.get(effectiveUrl) || []);
 
-  const mediaEntry = {
+  await addMediaEntry(tabId, {
     url: effectiveUrl,
     source: resolveServerName(effectiveUrl, streamProtocol, contentType),
     protocol: streamProtocol,
@@ -181,34 +392,62 @@ async function registerDetectedStream(tabId, frameId, rawUrl, initiator = '', kn
     bytes: probe.bytes,
     pageUrl: initiator || pageUrl,
     frameId: frameId,
+    documentId,
     timestamp: Date.now()
-  };
+  });
+}
 
-  const updatedStreams = [mediaEntry, ...tabMediaData[tabId].filter(x => x.url !== effectiveUrl)];
-  const priority = (entry) => entry.protocol === 'dash' ? 3 : (entry.protocol === 'hls' ? 2 : 1);
-  updatedStreams.sort((a, b) => priority(b) - priority(a) || b.timestamp - a.timestamp);
-  tabMediaData[tabId] = updatedStreams.slice(0, 12);
+// El vídeo de MEGA va cifrado y no pasa por la red como tal: se envía su reproductor.
+async function registerMegaEmbed(sender, rawUrl, resolution) {
+  await mediaStateReady;
+  const embed = new URL(String(rawUrl || ''));
+  const page = new URL(sender.url);
+  const isMegaHost = page.hostname === 'mega.nz' || page.hostname.endsWith('.mega.nz');
+  if (!isMegaHost || page.protocol !== 'https:' || embed.origin !== page.origin) return;
 
-  chrome.tabs.sendMessage(tabId, {
-    type: 'AURION_MEDIA_DETECTED',
-    media: tabMediaData[tabId][0] || mediaEntry,
-    mediaList: tabMediaData[tabId],
-    frameId: frameId
-  }).catch(() => {});
+  await addMediaEntry(sender.tab.id, {
+    url: embed.href,
+    source: 'MEGA',
+    protocol: 'http',
+    kind: 'unknown',
+    resolution: /^\d{3,4}p$/.test(resolution) ? resolution : 'Auto',
+    bytes: 0,
+    pageUrl: sender.tab.url || embed.href,
+    frameId: sender.frameId || 0,
+    documentId: sender.documentId,
+    timestamp: Date.now()
+  });
 }
 
 // CAPA 1: Patrones directos en URL
 chrome.webRequest.onBeforeRequest.addListener(
   (details) => {
-    const { url, tabId, frameId, initiator } = details;
-    if (tabId < 0 || shouldIgnoreUrl(url)) return;
+    const { url, tabId, frameId, initiator, type, documentId } = details;
+    if (tabId < 0 || DOCUMENT_REQUEST_TYPES.has(type) || shouldIgnoreMediaUrl(url)) return;
 
     const classification = classifyStreamUrl(url);
     const isLegacyManifest = VIDEO_STREAM_REGEX.test(url);
     const isManifest = classification.isManifest || isLegacyManifest;
     if (isManifest || classification.isVideoCandidate) {
-      registerDetectedStream(tabId, frameId, url, initiator, 0, isManifest);
+      registerDetectedStream(tabId, frameId, url, initiator, 0, isManifest, '', documentId);
     }
+  },
+  { urls: ["<all_urls>"] }
+);
+
+// Una redirección es el mismo vídeo con otra dirección: se queda la definitiva.
+chrome.webRequest.onBeforeRedirect.addListener(
+  (details) => {
+    const { url, redirectUrl, tabId, type } = details;
+    if (tabId < 0 || DOCUMENT_REQUEST_TYPES.has(type) || url === redirectUrl) return;
+
+    const aliases = redirectedFrom[tabId];
+    // Un vídeo puede empezar en una dirección que no lo parece: con "media" basta.
+    if (type !== 'media' && !processedTabUrls[tabId]?.has(url) && !aliases?.has(url)) return;
+    const origins = [url, ...(aliases?.get(url) || [])];
+    const map = redirectedFrom[tabId] ||= new Map();
+    if (map.size >= MAX_PROCESSED_URLS_PER_TAB) map.delete(map.keys().next().value);
+    map.set(redirectUrl, origins);
   },
   { urls: ["<all_urls>"] }
 );
@@ -216,8 +455,8 @@ chrome.webRequest.onBeforeRequest.addListener(
 // CAPA 2: Inspección de cabeceras MIME
 chrome.webRequest.onHeadersReceived.addListener(
   (details) => {
-    const { url, tabId, frameId, initiator, responseHeaders } = details;
-    if (tabId < 0 || !responseHeaders || shouldIgnoreUrl(url)) return;
+    const { url, tabId, frameId, initiator, responseHeaders, documentId } = details;
+    if (tabId < 0 || !responseHeaders) return;
 
     let contentType = '';
     let contentLength = 0;
@@ -231,6 +470,8 @@ chrome.webRequest.onHeadersReceived.addListener(
         if (total > contentLength) contentLength = total;
       }
     }
+
+    if (shouldIgnoreMediaUrl(url, contentType)) return;
 
     const classification = classifyStreamUrl(url, contentType);
     const isVideoMime = contentType.startsWith('video/');
@@ -249,13 +490,27 @@ chrome.webRequest.onHeadersReceived.addListener(
         initiator,
         contentLength,
         classification.isManifest,
-        contentType
+        contentType,
+        documentId
       );
     }
   },
   { urls: ["<all_urls>"] },
   ["responseHeaders"]
 );
+
+async function readFont(name) {
+  if (!/^[a-z0-9-]+$/.test(String(name))) return '';
+  try {
+    const response = await fetch(chrome.runtime.getURL(`fonts/${name}.woff2`));
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    let binary = '';
+    for (const byte of bytes) binary += String.fromCharCode(byte);
+    return btoa(binary);
+  } catch (_) {
+    return '';
+  }
+}
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg.type === 'MANIFEST_RESOURCE_FOUND' && sender.tab) {
@@ -277,7 +532,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sender.url || sender.tab.url || '',
         0,
         true,
-        contentType
+        contentType,
+        sender.documentId
       );
     } catch (_) {}
     return false;
@@ -294,6 +550,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       () => sendResponse({ ok: true }),
       (error) => sendResponse({
         ok: false,
+        offline: !error?.status,
         error: error instanceof Error ? error.message : 'No se pudo enviar a Aurion'
       })
     );
@@ -301,13 +558,30 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg.type === 'GET_MEDIA_INFO') {
-    sendResponse({ mediaList: tabMediaData[msg.tabId] || [] });
+    refreshTabMedia(msg.tabId).then(() => sendResponse({ mediaList: tabMediaData[msg.tabId] || [] }));
+    return true;
+  }
+
+  if (msg.type === 'AURION_FONTS' && Array.isArray(msg.files)) {
+    Promise.all(msg.files.slice(0, 4).map(readFont)).then((fonts) => sendResponse({ fonts }));
+    return true;
+  }
+
+  if (msg.type === 'AURION_REFRESH_MEDIA' && sender.tab) {
+    refreshTabMedia(sender.tab.id).then((changed) => {
+      if (changed) notifyTab(sender.tab.id);
+    });
+    return false;
+  }
+
+  if (msg.type === 'MEGA_EMBED_FOUND' && sender.tab) {
+    registerMegaEmbed(sender, msg.url, String(msg.resolution || '')).catch(() => {});
     return false;
   }
 
   if (msg.type === 'DOM_VIDEO_SRC_FOUND' && sender.tab) {
     if (typeof msg.url === 'string' && /^https?:\/\//i.test(msg.url) && msg.url.length <= 8192) {
-      registerDetectedStream(sender.tab.id, sender.frameId || 0, msg.url, msg.frameUrl, 0, msg.url.includes('.m3u8'));
+      registerDetectedStream(sender.tab.id, sender.frameId || 0, msg.url, msg.frameUrl, 0, msg.url.includes('.m3u8'), '', sender.documentId);
     }
     return false;
   }
@@ -324,16 +598,60 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
-  if (changeInfo.status === 'loading') {
-    delete tabMediaData[tabId];
-    delete processedTabUrls[tabId];
-  }
+  if (changeInfo.status === 'loading') forgetTab(tabId);
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
-  delete tabMediaData[tabId];
-  delete processedTabUrls[tabId];
+  forgetTab(tabId);
 });
+
+// ========================================================
+// SALUDO A AURION
+// ========================================================
+// Aurion sabe así que la extensión está puesta, y ella si hay una versión nueva en su carpeta.
+const HELLO_PERIOD_MS = 60 * 1000;
+const HELLO_KEY = 'aurionHelloAt';
+const RELOADED_KEY = 'aurionReloadedFor';
+
+function readBrowserKey() {
+  const agent = navigator.userAgent || '';
+  const brands = (navigator.userAgentData?.brands || []).map((entry) => entry.brand).join(' ');
+  if (navigator.brave || /Brave/.test(brands)) return 'brave';
+  if (/Edg\//.test(agent)) return 'edge';
+  if (/Opera GX/.test(brands)) return 'operagx';
+  if (/OPR\//.test(agent)) return 'opera';
+  if (/Vivaldi/.test(agent + brands)) return 'vivaldi';
+  if (/Google Chrome/.test(brands)) return 'chrome';
+  return 'chromium';
+}
+
+async function sayHello({ isNew = false } = {}) {
+  try {
+    const { version } = chrome.runtime.getManifest();
+    const { [HELLO_KEY]: last = 0 } = await chrome.storage.session.get(HELLO_KEY) || {};
+    if (!isNew && Date.now() - last < HELLO_PERIOD_MS) return;
+    await chrome.storage.session.set({ [HELLO_KEY]: Date.now() });
+
+    const response = await postToAurion('/api/hello', { browser: readBrowserKey(), version, is_new: isNew });
+    const { extension_version: latest } = await response.json();
+    if (typeof latest !== 'string' || !latest || latest === version) return;
+
+    // Recargarse relee la carpeta. Una sola vez por versión: si se cargó desde otra copia, no cambiaría nada.
+    const { [RELOADED_KEY]: tried } = await chrome.storage.local.get([RELOADED_KEY]) || {};
+    await mediaStateReady;
+    if (tried === latest || Object.values(tabMediaData).some((list) => list.length)) return;
+    await chrome.storage.local.set({ [RELOADED_KEY]: latest });
+    chrome.runtime.reload();
+  } catch (_) {
+    // Aurion puede estar cerrado: se vuelve a intentar más adelante.
+  }
+}
+
+chrome.runtime.onInstalled.addListener((details) => sayHello({ isNew: details?.reason === 'install' }));
+chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
+  if (changeInfo.status === 'complete') sayHello();
+});
+sayHello();
 
 // ========================================================
 // SINCRONIZACIÓN OPCIONAL DE SESIÓN DE YOUTUBE
@@ -353,7 +671,9 @@ async function postToAurion(path, payload) {
       cache: 'no-store',
       signal: controller.signal
     });
-    if (!response.ok) throw new Error(`Aurion respondió con HTTP ${response.status}`);
+    if (!response.ok) {
+      throw Object.assign(new Error(`Aurion respondió con HTTP ${response.status}`), { status: response.status });
+    }
     return response;
   } finally {
     clearTimeout(timeout);
@@ -390,12 +710,12 @@ async function syncYoutubeCookiesToAurion() {
         ? Math.floor(cookie.expirationDate)
         : Math.floor(Date.now() / 1000) + 86400 * 30;
       netscapeLines.push(
-        `${domain}\\tTRUE\\t${path}\\t${secure}\\t${expiry}\\t${cookie.name}\\t${cookie.value}`
+        `${domain}\tTRUE\t${path}\t${secure}\t${expiry}\t${cookie.name}\t${cookie.value}`
       );
     }
 
     await postToAurion('/api/sync_cookies', {
-      cookies_netscape: netscapeLines.join('\\n')
+      cookies_netscape: netscapeLines.join('\n') + '\n'
     });
   } catch (_) {
     // Aurion puede estar cerrado; nunca registrar valores de cookies.

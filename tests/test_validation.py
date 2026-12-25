@@ -25,6 +25,7 @@ class ValidationTests(unittest.TestCase):
         self.assertFalse(is_allowed_local_api_origin("https://example.com"))
         self.assertFalse(is_allowed_local_api_origin("https://evilstreamtape.com"))
         self.assertFalse(is_allowed_local_api_origin("null"))
+        self.assertFalse(is_allowed_local_api_origin("https://ww3.animeonline.ninja"))
         self.assertTrue(is_allowed_local_api_origin("https://animeflv.net"))
         self.assertFalse(is_allowed_local_api_origin("https://animeflv.net:8443"))
 

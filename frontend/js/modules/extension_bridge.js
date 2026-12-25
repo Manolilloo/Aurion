@@ -7,6 +7,7 @@
 window.ExtensionBridgeModule = (function () {
   let pendingTransmission = null;
   let modalTargetMode = 'anime';
+  const NO_TITLE = 'Esperando consulta...';
 
   function init() {
     bindModalControls();
@@ -23,6 +24,73 @@ window.ExtensionBridgeModule = (function () {
       .replace(/[^a-z0-9\s]/g, ' ')
       .split(/\s+/)
       .filter(w => w.length > 1 && !stopWords.has(w));
+  }
+
+  const SEASON_PATTERNS = [
+    /\b(\d{1,2})(?:st|nd|rd|th|ª|a)\s+(?:season|temporada)\b/i,
+    /\b(?:season|temporada)\s*(\d{1,2})\b/i,
+    /\bS(\d{1,2})\b/i
+  ];
+
+  // "Jian Wangchao 2" es la segunda temporada; "Movie 2" no lo es
+  const TRAILING_NUMBER = /(?<!\b(?:movie|film|pel[ií]cula))\s([2-9])$/i;
+
+  // Temporada y parte que dice un título, o null si no menciona ninguna.
+  function readSeason(title) {
+    let text = String(title || '');
+    let part = 1;
+    text = text.replace(/\b(?:part|parte|cour)\s*(\d{1,2})\b/i, (_all, number) => {
+      part = Number(number);
+      return '';
+    }).trim();
+
+    let season = 0;
+    if (/final\s*season|temporada\s*final/i.test(text)) season = 'final';
+    for (const pattern of SEASON_PATTERNS) season ||= Number(text.match(pattern)?.[1] || 0);
+    season ||= { II: 2, III: 3, IV: 4 }[text.match(/\s(II|III|IV)(?=$|[\s:])/)?.[1]] || 0;
+    season ||= Number(text.match(TRAILING_NUMBER)?.[1] || 0);
+
+    if (!season && part === 1) return null;
+    return { season: season || null, part };
+  }
+
+  function withoutSeason(title) {
+    let text = String(title || '').replace(/\b(?:part|parte|cour)\s*\d{1,2}\b/i, '')
+      .replace(/(?:the\s+)?final\s*season|temporada\s*final/i, '');
+    for (const pattern of SEASON_PATTERNS) text = text.replace(pattern, '');
+    return text.trim().replace(/\s(?:II|III|IV)(?=$|[\s:])/, '').replace(TRAILING_NUMBER, '').trim() || String(title || '');
+  }
+
+  function sameSeason(a, b) {
+    return (a?.season || 1) === (b?.season || 1) && (a?.part || 1) === (b?.part || 1);
+  }
+
+  const seasonNumber = (value) => (typeof value?.season === 'number' ? value.season : 0);
+
+  // Ventaja del resultado que es justo la temporada recibida, según cualquiera de sus nombres.
+  function seasonBonus(item, incoming) {
+    if (!incoming) return 0;
+    const names = [item.title, item.alt_title, ...(Array.isArray(item.synonyms) ? item.synonyms : [])];
+    return Math.max(...names.map(name => {
+      const found = readSeason(name);
+      if (!found) return 0;
+      if (sameSeason(found, incoming)) return 0.45;
+      // Algunas webs llaman "Season 2" a lo que AniList llama "Part 2"
+      return !found.season && incoming.part === 1 && found.part === incoming.season ? 0.2 : 0;
+    }));
+  }
+
+  const comparable = (title) => normalizeTokens(title).join(' ');
+
+  // Un nombre normal de una sola palabra ("Naruto") no es un código de la web.
+  function looksLikeHash(name, pageTitle = '') {
+    const text = String(name || '').trim();
+    if (!/^[a-zA-Z0-9_\-]{6,30}$/.test(text)) return false;
+    return /[\d_]/.test(text) || !/\s-\s(?:Ep|Cap)\s*\d+\s*$/i.test(pageTitle);
+  }
+
+  function unfinishedTasks(state) {
+    return (state?.queue || []).filter(task => task.status !== 'Completado');
   }
 
   function calculateSinglePairScore(queryStr, candidateStr) {
@@ -71,7 +139,10 @@ window.ExtensionBridgeModule = (function () {
     let text = rawTitle || '';
 
     let seasonTag = '';
-    const fullSource = `${text} ${rawUrl}`;
+    // Solo la ruta: un servidor llamado s2.ejemplo.com no es una temporada 2
+    let urlPath = '';
+    try { urlPath = new URL(rawUrl).pathname; } catch (e) {}
+    const fullSource = `${text} ${urlPath}`;
     const sMatch = fullSource.match(/(?:(?:temporada|season)\s*(\d+))|(?:\b(\d{1,2})[xX]\d+)|(?:\bS(\d{1,2})\b)/i);
     const isFinalSeason = /final\s*season|temporada\s*final/i.test(fullSource);
 
@@ -141,8 +212,17 @@ window.ExtensionBridgeModule = (function () {
     const titleEl = document.getElementById('modal-prop-title');
     const metaEl = document.getElementById('modal-prop-meta');
     const manualSection = document.getElementById('modal-manual-section');
+    const warning = document.getElementById('modal-prop-warning');
 
     if (manualSection) manualSection.classList.remove('open');
+
+    const activeState = window.modeStates?.anime;
+    const waiting = window.currentMode === 'anime' ? unfinishedTasks(activeState).length : 0;
+    if (warning) {
+      warning.hidden = waiting === 0;
+      warning.textContent = waiting === 0 ? ''
+        : `Al cambiar de serie se ${waiting === 1 ? 'quita' : 'quitan'} de la cola ${waiting} ${waiting === 1 ? 'episodio' : 'episodios'} sin terminar de ${activeState.title}.`;
+    }
 
     pendingTransmission = {
       proposed: proposedItem,
@@ -171,8 +251,19 @@ window.ExtensionBridgeModule = (function () {
       }
 
       const rawData = (pendingTransmission && pendingTransmission.raw) ? pendingTransmission.raw : {};
-      const fullText = (rawData.page_title || '') + ' ' + (rawData.page_url || '') + ' ' + (chosenItem.title || '');
-      const detectedSeason = typeof window.extractSeasonNumber === 'function' ? window.extractSeasonNumber(fullText) : 1;
+      const incomingName = extractSearchQuery(rawData.page_title, rawData.page_url);
+      const chosenSeason = readSeason(chosenItem.title) || readSeason(chosenItem.alt_title);
+      const incomingSeason = readSeason(incomingName);
+      const detectedSeason = seasonNumber(chosenSeason) || seasonNumber(incomingSeason) || 1;
+
+      const state = window.modeStates[targetMode];
+      // updatePoster cambia el título activo: hay que recordar antes qué serie había.
+      const previousTitle = state.title;
+      const previousSeason = state.confirmedMatch?.title === previousTitle
+        ? state.confirmedMatch.season
+        : readSeason(previousTitle);
+      const changesSeries = targetMode === 'anime' && Boolean(previousTitle) && previousTitle !== NO_TITLE
+        && (previousTitle !== chosenItem.title || (!chosenSeason && !sameSeason(incomingSeason, previousSeason)));
 
       if (targetMode === 'anime') {
         if (typeof window.setStepperValue === 'function') window.setStepperValue('cfg-season', detectedSeason, 0);
@@ -182,27 +273,9 @@ window.ExtensionBridgeModule = (function () {
       if (typeof window.expandCenterWorkspace === 'function') window.expandCenterWorkspace();
       if (typeof window.updatePoster === 'function') window.updatePoster(chosenItem.image, chosenItem.title, chosenItem.meta);
 
-      const state = window.modeStates[targetMode];
-
-      // NORMALIZADOR CANÓNICO PARA COMPARAR NOMBRES DE SERIE
-      const cleanNorm = (str) => (str || '')
-        .toLowerCase()
-        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-        .replace(/[\(\[\{].*?[\)\]\}]/g, '')
-        .replace(/[-_:]+(?:season|temporada|part|parte|cour|\d+).*$/i, '')
-        .replace(/[^a-z0-9]/g, '')
-        .trim();
-
-      const prevActiveNorm = cleanNorm(state.title);
-      const incomingNorm = cleanNorm(chosenItem.title);
-
-      // Si es una serie o película DIFERENTE, limpiar la cola anterior de la pipeline
-      if (prevActiveNorm && incomingNorm && prevActiveNorm !== incomingNorm && state.title !== 'Esperando consulta...') {
-        state.queue.forEach(t => {
-          if (t.status !== 'Completado') {
-            window.pyCall?.('cancel_download_task', t.id);
-          }
-        });
+      // La cola se guarda en la carpeta de la serie activa: otra serie u otra temporada empieza una nueva
+      if (changesSeries) {
+        unfinishedTasks(state).forEach(t => window.pyCall?.('cancel_download_task', t.id));
         state.queue = [];
         if (typeof window.renderFullQueue === 'function') {
           window.renderFullQueue(targetMode);
@@ -211,6 +284,12 @@ window.ExtensionBridgeModule = (function () {
 
       state.title = chosenItem.title;
       state.altTitle = chosenItem.alt_title || '';
+      // Cómo llama la web a esta serie: sus demás episodios entran sin volver a preguntar
+      state.confirmedMatch = {
+        title: chosenItem.title,
+        name: comparable(withoutSeason(incomingName)),
+        season: incomingSeason
+      };
       state.tags = chosenItem.meta || 'SISTEMA LISTO';
       state.bg = chosenItem.image ? `url('${chosenItem.image}')` : 'none';
 
@@ -287,39 +366,44 @@ window.ExtensionBridgeModule = (function () {
 
     const fullText = (data.page_title || '') + ' ' + (data.page_url || '');
     const detectedEp = extractEpisodeNumber(fullText);
-    let detectedSeason = typeof window.extractSeasonNumber === 'function' ? window.extractSeasonNumber(fullText) : 1;
     const cleanName = extractSearchQuery(data.page_title, data.page_url);
+    const incomingSeason = readSeason(cleanName);
+    const detectedSeason = seasonNumber(incomingSeason) || 1;
 
     const state = window.modeStates[window.currentMode];
     const activeTitle = state.title;
     const hasActiveAnime = Boolean(activeTitle && activeTitle !== 'Esperando consulta...');
 
-    if (hasActiveAnime && window.currentMode === 'anime') {
-      const activeSeasonMatch = activeTitle.match(/(?:season|temporada)\s*(\d+)|(\d+)(?:st|nd|rd|th)?\s*season/i);
-      if (activeSeasonMatch) {
-        detectedSeason = parseInt(activeSeasonMatch[1] || activeSeasonMatch[2], 10);
-      }
-    }
+    // Lo que se confirmó solo vale mientras siga activa la misma serie
+    const confirmed = state.confirmedMatch?.title === activeTitle ? state.confirmedMatch : null;
+    const activeAltTitle = confirmed ? state.altTitle || '' : '';
+    const activeSeason = readSeason(activeTitle) || readSeason(activeAltTitle);
 
-    if (window.currentMode === 'anime') {
-      if (typeof window.setStepperValue === 'function') window.setStepperValue('cfg-season', detectedSeason, 0);
-      if (typeof window.updateSingleSeasonState === 'function') window.updateSingleSeasonState(detectedSeason);
-    }
-
-    const isSuspiciousHash = /^[a-zA-Z0-9_\-]{6,30}$/.test(cleanName.trim());
+    const isSuspiciousHash = looksLikeHash(cleanName, data.page_title);
     const isGenericOrEmpty = !cleanName || cleanName.toLowerCase() === 'episodio' || cleanName.toLowerCase() === 'episode';
-    const matchScore = hasActiveAnime
-      ? Math.max(
-          calculateSinglePairScore(cleanName, activeTitle),
-          calculateSinglePairScore(cleanName, state.altTitle || '')
-        )
-      : 0;
 
-    const isSameSeries = hasActiveAnime && !isGenericOrEmpty && !isSuspiciousHash
-      ? (matchScore >= 0.58)
-      : (hasActiveAnime && (isSuspiciousHash || isGenericOrEmpty));
+    function belongsToActiveSeries() {
+      if (!hasActiveAnime) return false;
+      if (isGenericOrEmpty || isSuspiciousHash) return true;
+      if (window.currentMode !== 'anime') return calculateSinglePairScore(cleanName, activeTitle) >= 0.58;
 
-    if (isSameSeries) {
+      const baseName = withoutSeason(cleanName);
+      if (confirmed?.name && confirmed.name === comparable(baseName)) {
+        return sameSeason(incomingSeason, confirmed.season);
+      }
+      if (!sameSeason(incomingSeason, activeSeason || confirmed?.season)) return false;
+      return Math.max(
+        calculateSinglePairScore(baseName, withoutSeason(activeTitle)),
+        calculateSinglePairScore(baseName, withoutSeason(activeAltTitle))
+      ) >= 0.58;
+    }
+
+    if (belongsToActiveSeries()) {
+      const folderSeason = seasonNumber(activeSeason) || detectedSeason;
+      if (window.currentMode === 'anime') {
+        if (typeof window.setStepperValue === 'function') window.setStepperValue('cfg-season', folderSeason, 0);
+        if (typeof window.updateSingleSeasonState === 'function') window.updateSingleSeasonState(folderSeason);
+      }
       if (typeof window.expandCenterWorkspace === 'function') window.expandCenterWorkspace();
       let epVal = detectedEp || state.startEp || 1;
 
@@ -361,6 +445,7 @@ window.ExtensionBridgeModule = (function () {
     }
 
     let bestProposal = { title: cleanName, image: '', meta: 'Sin carátula disponible' };
+    const unknownProposal = bestProposal;
     try {
       let list = await window.pyCall('search_media', window.currentMode, cleanName);
       // Si no encontró con "Season X", probar con el nombre base limpio
@@ -371,7 +456,6 @@ window.ExtensionBridgeModule = (function () {
 
       if (list && list.length > 0) {
         let maxScore = -1;
-        const targetSeasonStr = detectedSeason > 1 ? `${detectedSeason}` : '';
 
         list.forEach((item, index) => {
           // Puntuación base comparando contra Romaji, Inglés y Sinónimos
@@ -381,16 +465,7 @@ window.ExtensionBridgeModule = (function () {
 
           const combinedTitles = `${item.title || ''} ${item.alt_title || ''}`.toLowerCase();
 
-          if (targetSeasonStr) {
-            if (
-              combinedTitles.includes(`season ${targetSeasonStr}`) ||
-              combinedTitles.includes(`temporada ${targetSeasonStr}`) ||
-              combinedTitles.includes(` ${targetSeasonStr}`) ||
-              new RegExp(`\\b${targetSeasonStr}(?:st|nd|rd|th)?\\b`).test(combinedTitles)
-            ) {
-              sc += 0.45;
-            }
-          }
+          sc += seasonBonus(item, incomingSeason);
 
           if (/final\s*season/i.test(cleanName) && combinedTitles.includes('final')) {
             sc += 0.55;
@@ -404,7 +479,7 @@ window.ExtensionBridgeModule = (function () {
       }
     } catch (e) {}
 
-    if (/^[a-zA-Z0-9_\-]{6,30}$/.test(bestProposal.title.trim())) {
+    if (bestProposal === unknownProposal && looksLikeHash(cleanName, data.page_title)) {
       if (hasActiveAnime) {
         bestProposal.title = activeTitle;
       } else {
