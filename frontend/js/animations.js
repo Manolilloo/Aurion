@@ -4,9 +4,12 @@
 const AudioContext = window.AudioContext || window.webkitAudioContext;
 let audioCtx;
 
-function playSynth(type) {
+/** `force` lo hace sonar aunque esté apagado: es el botón de escuchar de Ajustes. */
+function playSynth(type, force = false) {
   // Para la melodía de finalización, comprobar el ajuste específico notifySound
-  if (type === 'finish') {
+  if (force) {
+    // suena siempre
+  } else if (type === 'finish') {
     const cfg = window.SettingsModule?.getSettings?.();
     if (cfg && cfg.notifySound === false) return;
   } else if (window.__aurionMuteAudio) {

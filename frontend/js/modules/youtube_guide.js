@@ -87,7 +87,7 @@ window.YouTubeGuide = (function () {
   function tick() {
     if (!isOn()) return;
     const step = STEPS[index], guide = $('yt-guide');
-    const isCovered = window.currentMode !== 'youtube' || !!document.querySelector('.modal-backdrop.active, .ext-modal-overlay.active, .history-modal-overlay.active') || $('settings-modal-overlay')?.style.display === 'flex';
+    const isCovered = window.currentMode !== 'youtube' || !!document.querySelector('body.settings-open, .modal-backdrop.active, .ext-modal-overlay.active, .history-modal-overlay.active');
     guide.classList.toggle('is-away', isCovered);
     if (isCovered) return;
     if (step.isDone?.() || (step.mark && base !== undefined && step.mark() !== base && !document.querySelector('.yt-knob.is-held'))) return advance();

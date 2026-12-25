@@ -23,7 +23,7 @@ window.HistoryModule = (function () {
   }
 
   function getModeBadge(mode) {
-    if (mode === 'movie') return { label: '🎬 CINE', color: '#bf5af2', bg: 'rgba(191, 90, 242, 0.14)' };
+    if (mode === 'movie') return { label: 'PELÍCULA', color: '#bf5af2', bg: 'rgba(191, 90, 242, 0.14)' };
     if (mode === 'youtube') return { label: '🔴 YOUTUBE', color: '#ff0055', bg: 'rgba(255, 0, 85, 0.14)' };
     return { label: '🍙 ANIME', color: '#ffd60a', bg: 'rgba(255, 214, 10, 0.14)' };
   }
@@ -52,7 +52,7 @@ window.HistoryModule = (function () {
 
     if (countEl) countEl.textContent = `${stats.total_count || 0} archivos`;
     if (sizeEl) sizeEl.textContent = formatBytes(stats.total_bytes || 0);
-    if (breakEl) breakEl.textContent = `🍙 ${stats.anime_count || 0}  •  🎬 ${stats.movie_count || 0}  •  🔴 ${stats.yt_count || 0}`;
+    if (breakEl) breakEl.textContent = `🍙 ${stats.anime_count || 0}  •  🔴 ${stats.yt_count || 0}`;
 
     const items = Array.isArray(data.items) ? data.items : [];
     container.innerHTML = '';

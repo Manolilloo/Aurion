@@ -84,6 +84,8 @@ El instalador no está firmado, así que Windows puede enseñar un aviso de Smar
 
 A partir de la 2.0, Aurion se actualiza sola: descarga solo los archivos que cambian, comprueba que han llegado bien y te avisa antes de reiniciarse.
 
+Si tienes la 1.1.9 o una anterior, su actualizador puede quedarse parado en el 92 %. Descarga `AurionSetup.exe` y ábrelo sin desinstalar nada: conservas tus ajustes y tu historial.
+
 <br>
 
 ## Tus datos
@@ -149,7 +151,7 @@ node --test "tests/*.js"
 
 <br>
 
-En **Ajustes → Diagnóstico de descargas → Abrir registro**, o en:
+En **Ajustes → Aurion → Registro de descargas**, o en:
 
 ```text
 %LOCALAPPDATA%\Aurion\logs\download_diagnostics.jsonl

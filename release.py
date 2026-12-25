@@ -11,15 +11,12 @@ ROOT_DIR = os.path.dirname(os.path.abspath(__file__))
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8")
 NEWS_FILE = os.path.join(ROOT_DIR, "frontend", "news.json")
-NEWS_TITLES = (("new", "Nuevo"), ("better", "Mejorado"), ("fixed", "Arreglado"))
+NEWS_TITLES = (("new", "Nuevo"), ("better", "Mejorado"), ("fixed", "Arreglado"), ("gone", "Retirado"))
 
 FILES_TO_BUMP = [
     (os.path.join(ROOT_DIR, "core", "bridge.py"), r'(APP_VERSION\s*=\s*")[^"]+(")', r'\g<1>{ver}\g<2>'),
     (os.path.join(ROOT_DIR, "config.json"), r'("app_version"\s*:\s*")[^"]+(")', r'\g<1>{ver}\g<2>'),
     (os.path.join(ROOT_DIR, "installer.iss"), r'(#define\s+MyAppVersion\s+")[^"]+(")', r'\g<1>{ver}\g<2>'),
-    (os.path.join(ROOT_DIR, "frontend", "index.html"), r'(Aurion\s+v)\d+\.\d+\.\d+', r'\g<1>{ver}'),
-    (os.path.join(ROOT_DIR, "frontend", "index.html"), r'(Versión\s+)\d+\.\d+\.\d+', r'\g<1>{ver}'),
-    (os.path.join(ROOT_DIR, "frontend", "js", "modules", "settings.js"), r'(Aurion\s+v)\d+\.\d+\.\d+', r'\g<1>{ver}'),
 ]
 
 
@@ -28,10 +25,10 @@ def update_version_everywhere(new_version):
     for file_path, pattern, replacement in FILES_TO_BUMP:
         if not os.path.exists(file_path):
             continue
-        with open(file_path, "r", encoding="utf-8") as f:
+        with open(file_path, "r", encoding="utf-8", newline="") as f:
             content = f.read()
         updated = re.sub(pattern, replacement.format(ver=new_version), content)
-        with open(file_path, "w", encoding="utf-8") as f:
+        with open(file_path, "w", encoding="utf-8", newline="") as f:
             f.write(updated)
         print(f"   ✔ Actualizado: {os.path.relpath(file_path, ROOT_DIR)}")
 

@@ -6,7 +6,6 @@
 
 window.ExtensionBridgeModule = (function () {
   let pendingTransmission = null;
-  let modalTargetMode = 'anime';
   const NO_TITLE = 'Esperando consulta...';
 
   function init() {
@@ -217,7 +216,7 @@ window.ExtensionBridgeModule = (function () {
     if (manualSection) manualSection.classList.remove('open');
 
     const activeState = window.modeStates?.anime;
-    const waiting = window.currentMode === 'anime' ? unfinishedTasks(activeState).length : 0;
+    const waiting = unfinishedTasks(activeState).length;
     if (warning) {
       warning.hidden = waiting === 0;
       warning.textContent = waiting === 0 ? ''
@@ -244,10 +243,10 @@ window.ExtensionBridgeModule = (function () {
     pendingTransmission = null;
   }
 
-  function commitTransmission(chosenItem, targetMode, episodeNum) {
+  function commitTransmission(chosenItem, episodeNum) {
     try {
-      if (window.currentMode !== targetMode && typeof window.setAppMode === 'function') {
-        window.setAppMode(targetMode, true);
+      if (window.currentMode !== 'anime' && typeof window.setAppMode === 'function') {
+        window.setAppMode('anime', true);
       }
 
       const rawData = (pendingTransmission && pendingTransmission.raw) ? pendingTransmission.raw : {};
@@ -256,19 +255,17 @@ window.ExtensionBridgeModule = (function () {
       const incomingSeason = readSeason(incomingName);
       const detectedSeason = seasonNumber(chosenSeason) || seasonNumber(incomingSeason) || 1;
 
-      const state = window.modeStates[targetMode];
+      const state = window.modeStates.anime;
       // updatePoster cambia el título activo: hay que recordar antes qué serie había.
       const previousTitle = state.title;
       const previousSeason = state.confirmedMatch?.title === previousTitle
         ? state.confirmedMatch.season
         : readSeason(previousTitle);
-      const changesSeries = targetMode === 'anime' && Boolean(previousTitle) && previousTitle !== NO_TITLE
+      const changesSeries = Boolean(previousTitle) && previousTitle !== NO_TITLE
         && (previousTitle !== chosenItem.title || (!chosenSeason && !sameSeason(incomingSeason, previousSeason)));
 
-      if (targetMode === 'anime') {
-        if (typeof window.setStepperValue === 'function') window.setStepperValue('cfg-season', detectedSeason, 0);
-        if (typeof window.updateSingleSeasonState === 'function') window.updateSingleSeasonState(detectedSeason);
-      }
+      if (typeof window.setStepperValue === 'function') window.setStepperValue('cfg-season', detectedSeason, 0);
+      if (typeof window.updateSingleSeasonState === 'function') window.updateSingleSeasonState(detectedSeason);
 
       if (typeof window.expandCenterWorkspace === 'function') window.expandCenterWorkspace();
       if (typeof window.updatePoster === 'function') window.updatePoster(chosenItem.image, chosenItem.title, chosenItem.meta);
@@ -278,7 +275,7 @@ window.ExtensionBridgeModule = (function () {
         unfinishedTasks(state).forEach(t => window.pyCall?.('cancel_download_task', t.id));
         state.queue = [];
         if (typeof window.renderFullQueue === 'function') {
-          window.renderFullQueue(targetMode);
+          window.renderFullQueue('anime');
         }
       }
 
@@ -303,22 +300,19 @@ window.ExtensionBridgeModule = (function () {
         window.applyDynamicPalette(chosenItem.color, '#8a2be2');
       }
 
-      let fileName = chosenItem.title;
-      if (targetMode === 'anime') {
-        let epVal = episodeNum || state.startEp || 1;
+      let epVal = episodeNum || state.startEp || 1;
 
-        const existingEps = state.queue.map(t => {
-          const m = t.title.match(/ - Ep (\d+)/i);
-          return m ? parseInt(m[1], 10) : null;
-        }).filter(n => n !== null);
+      const existingEps = state.queue.map(t => {
+        const m = t.title.match(/ - Ep (\d+)/i);
+        return m ? parseInt(m[1], 10) : null;
+      }).filter(n => n !== null);
 
-        if (existingEps.includes(epVal)) {
-          epVal = Math.max(...existingEps) + 1;
-        }
-
-        fileName = `${chosenItem.title} - Ep ${epVal}`;
-        if (typeof window.setStepperValue === 'function') window.setStepperValue('cfg-start-ep', epVal + 1, 0);
+      if (existingEps.includes(epVal)) {
+        epVal = Math.max(...existingEps) + 1;
       }
+
+      const fileName = `${chosenItem.title} - Ep ${epVal}`;
+      if (typeof window.setStepperValue === 'function') window.setStepperValue('cfg-start-ep', epVal + 1, 0);
 
       const streamUrl = rawData.stream_url || rawData.page_url || '';
       const incomingRes = (rawData.resolution && rawData.resolution !== 'Auto') ? rawData.resolution : 'N/D';
@@ -359,7 +353,7 @@ window.ExtensionBridgeModule = (function () {
       window.setAppMode('anime', true);
     }
 
-    const currentQueue = window.modeStates[window.currentMode].queue;
+    const currentQueue = window.modeStates.anime.queue;
     if (currentQueue.some(item => item.url === streamUrl)) {
       return;
     }
@@ -370,7 +364,7 @@ window.ExtensionBridgeModule = (function () {
     const incomingSeason = readSeason(cleanName);
     const detectedSeason = seasonNumber(incomingSeason) || 1;
 
-    const state = window.modeStates[window.currentMode];
+    const state = window.modeStates.anime;
     const activeTitle = state.title;
     const hasActiveAnime = Boolean(activeTitle && activeTitle !== 'Esperando consulta...');
 
@@ -385,7 +379,6 @@ window.ExtensionBridgeModule = (function () {
     function belongsToActiveSeries() {
       if (!hasActiveAnime) return false;
       if (isGenericOrEmpty || isSuspiciousHash) return true;
-      if (window.currentMode !== 'anime') return calculateSinglePairScore(cleanName, activeTitle) >= 0.58;
 
       const baseName = withoutSeason(cleanName);
       if (confirmed?.name && confirmed.name === comparable(baseName)) {
@@ -400,27 +393,23 @@ window.ExtensionBridgeModule = (function () {
 
     if (belongsToActiveSeries()) {
       const folderSeason = seasonNumber(activeSeason) || detectedSeason;
-      if (window.currentMode === 'anime') {
-        if (typeof window.setStepperValue === 'function') window.setStepperValue('cfg-season', folderSeason, 0);
-        if (typeof window.updateSingleSeasonState === 'function') window.updateSingleSeasonState(folderSeason);
-      }
+      if (typeof window.setStepperValue === 'function') window.setStepperValue('cfg-season', folderSeason, 0);
+      if (typeof window.updateSingleSeasonState === 'function') window.updateSingleSeasonState(folderSeason);
       if (typeof window.expandCenterWorkspace === 'function') window.expandCenterWorkspace();
       let epVal = detectedEp || state.startEp || 1;
 
-      if (window.currentMode === 'anime') {
-        const existingEps = state.queue.map(t => {
-          const m = t.title.match(/ - Ep (\d+)/i);
-          return m ? parseInt(m[1], 10) : null;
-        }).filter(n => n !== null);
+      const existingEps = state.queue.map(t => {
+        const m = t.title.match(/ - Ep (\d+)/i);
+        return m ? parseInt(m[1], 10) : null;
+      }).filter(n => n !== null);
 
-        if (existingEps.includes(epVal)) {
-          epVal = Math.max(...existingEps) + 1;
-        }
-
-        if (typeof window.setStepperValue === 'function') window.setStepperValue('cfg-start-ep', epVal + 1, 0);
+      if (existingEps.includes(epVal)) {
+        epVal = Math.max(...existingEps) + 1;
       }
 
-      const fileName = window.currentMode === 'anime' ? `${activeTitle} - Ep ${epVal}` : `${activeTitle}`;
+      if (typeof window.setStepperValue === 'function') window.setStepperValue('cfg-start-ep', epVal + 1, 0);
+
+      const fileName = `${activeTitle} - Ep ${epVal}`;
       const incomingRes = (data.resolution && data.resolution !== 'Auto') ? data.resolution : 'N/D';
       const incomingBytes = (data.bytes && data.bytes > 0) ? data.bytes : 0;
 
@@ -447,11 +436,11 @@ window.ExtensionBridgeModule = (function () {
     let bestProposal = { title: cleanName, image: '', meta: 'Sin carátula disponible' };
     const unknownProposal = bestProposal;
     try {
-      let list = await window.pyCall('search_media', window.currentMode, cleanName);
+      let list = await window.pyCall('search_media', 'anime', cleanName);
       // Si no encontró con "Season X", probar con el nombre base limpio
       if ((!list || list.length === 0) && /season\s*\d+/i.test(cleanName)) {
         const baseOnly = cleanName.replace(/season\s*\d+/gi, '').trim();
-        list = await window.pyCall('search_media', window.currentMode, baseOnly);
+        list = await window.pyCall('search_media', 'anime', baseOnly);
       }
 
       if (list && list.length > 0) {
@@ -487,7 +476,6 @@ window.ExtensionBridgeModule = (function () {
       }
     }
 
-    modalTargetMode = window.currentMode;
     showMatchModal(bestProposal, data, detectedEp);
   }
 
@@ -497,7 +485,7 @@ window.ExtensionBridgeModule = (function () {
     document.getElementById('modal-btn-confirm')?.addEventListener('click', () => {
       if (typeof window.playSynth === 'function') window.playSynth('click');
       if (pendingTransmission && pendingTransmission.proposed) {
-        commitTransmission(pendingTransmission.proposed, modalTargetMode, pendingTransmission.ep);
+        commitTransmission(pendingTransmission.proposed, pendingTransmission.ep);
       } else {
         closeMatchModal();
       }
@@ -506,37 +494,6 @@ window.ExtensionBridgeModule = (function () {
     const manualSection = document.getElementById('modal-manual-section');
     document.getElementById('modal-btn-show-search')?.addEventListener('click', () => {
       if (manualSection) manualSection.classList.toggle('open');
-    });
-
-    const mAnime = document.getElementById('modal-mode-anime');
-    const mMovie = document.getElementById('modal-mode-movie');
-    const mContainer = document.getElementById('modal-switch-container');
-
-    function setModalMode(mode) {
-      modalTargetMode = mode;
-      if (mContainer) {
-        mContainer.classList.remove('mode-anime', 'mode-movie');
-        mContainer.classList.add(`mode-${mode}`);
-      }
-      if (mode === 'movie') {
-        mAnime?.classList.remove('active');
-        mMovie?.classList.add('active');
-      } else {
-        mMovie?.classList.remove('active');
-        mAnime?.classList.add('active');
-      }
-      if (mSearch && mSearch.value.trim().length >= 2) {
-        mSearch.dispatchEvent(new Event('input'));
-      }
-    }
-
-    mAnime?.addEventListener('click', () => {
-      if (typeof window.playSynth === 'function') window.playSynth('click');
-      setModalMode('anime');
-    });
-    mMovie?.addEventListener('click', () => {
-      if (typeof window.playSynth === 'function') window.playSynth('click');
-      setModalMode('movie');
     });
 
     const mSearch = document.getElementById('modal-search-input');
@@ -567,7 +524,7 @@ window.ExtensionBridgeModule = (function () {
         }
         mTimer = setTimeout(async () => {
           mSugg.innerHTML = '';
-          const list = await window.pyCall('search_media', modalTargetMode, q);
+          const list = await window.pyCall('search_media', 'anime', q);
           if (list && list.length > 0) {
             list.forEach(item => {
               const div = document.createElement('div');
@@ -591,7 +548,7 @@ window.ExtensionBridgeModule = (function () {
               info.append(title, meta);
               div.append(thumb, info);
               div.addEventListener('click', () => {
-                commitTransmission(item, modalTargetMode, pendingTransmission?.ep || 1);
+                commitTransmission(item, pendingTransmission?.ep || 1);
               });
               mSugg.appendChild(div);
             });

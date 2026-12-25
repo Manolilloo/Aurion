@@ -1,5 +1,5 @@
 #define MyAppName "Aurion"
-#define MyAppVersion "2.0.0"
+#define MyAppVersion "2.1.0"
 #define MyAppPublisher "Aurion Project"
 #define MyAppExeName "Aurion.exe"
 
@@ -43,6 +43,12 @@ Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 Name: "extdesktopicon"; Description: "Crear acceso directo a la carpeta de la Extensión en el Escritorio"; GroupDescription: "{cm:AdditionalIcons}"
+
+[InstallDelete]
+; Al instalar encima, lo que ya no existe en esta versión. Los datos antiguos de _internal no se tocan.
+Type: filesandordirs; Name: "{app}\_internal\frontend"
+Type: filesandordirs; Name: "{app}\_internal\core"
+Type: filesandordirs; Name: "{app}\_internal\extension"
 
 [Files]
 Source: "dist\Aurion\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
