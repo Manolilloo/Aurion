@@ -64,6 +64,10 @@ Escribes sobre la línea para buscar o pegar un enlace. La coges por las puntas 
 
 Le das al play a un episodio en el navegador y esta barra sale justo debajo del vídeo. Un clic y el episodio entra en la cola de Aurion con su título, su calidad y su tamaño.
 
+Solo actúa en AnimeFLV, JKAnime, Monoschinos, TioAnime y VerAnime. En el resto de webs no carga nada ni mira lo que haces. Para añadir otra, ábrela, pulsa el icono de Aurion en el navegador y elige **Usar Aurion aquí**.
+
+En YouTube pone un botón **Aurion** junto a «Me gusta» y «Compartir». Al pulsarlo, Aurion se pone delante con ese vídeo abierto para que elijas la calidad. También puedes hacer clic derecho en cualquier miniatura y elegir **Abrir en Aurion**.
+
 Funciona en Chrome, Brave, Edge y otros navegadores basados en Chromium. Aurion te guía para ponerla:
 
 1. Pulsa el botón de la **pieza de puzle**, arriba a la derecha, y elige tu navegador.

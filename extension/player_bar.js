@@ -170,7 +170,7 @@
   function findPlayer(host) {
     let best = null;
     let bestArea = 0;
-    for (const frame of document.querySelectorAll('iframe')) {
+    for (const frame of document.querySelectorAll('iframe, video')) {
       const rect = frame.getBoundingClientRect();
       const area = rect.width * rect.height;
       if (rect.width < 280 || rect.height < 150 || area <= bestArea || host.contains(frame)) continue;
@@ -302,13 +302,14 @@
       const settled = host.isConnected && target === player
         && (mode === 'float' || (mode === 'below' && fitsBelow(host, target)));
       if (settled) return;
-      // Entre un servidor y el siguiente la página se queda un momento sin reproductor.
-      if (!target && mode === 'below' && host.isConnected) return;
+      // Sin reproductor a la vista no hay nada que ofrecer: portadas, listados, anuncios. Y entre
+      // un servidor y el siguiente la página se queda un momento sin él: la barra espera donde está.
+      if (!target) return;
 
       // Si la web quita la barra una y otra vez, no se pelea con ella.
       const now = Date.now();
       recentPlacements = recentPlacements.filter((item) => item.target === target && now - item.time < 20000);
-      if (!target || recentPlacements.length >= 3) {
+      if (recentPlacements.length >= 3) {
         if (mode !== 'float' || !host.isConnected) float();
         return;
       }

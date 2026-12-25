@@ -28,6 +28,10 @@ class FakeBridge:
         self.greetings.append(data)
         return data.get("browser") == "brave"
 
+    def on_open_youtube(self, data):
+        self.greetings.append(data)
+        return data.get("url") == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+
     def bundled_extension_version(self):
         return "9.9.9"
 
@@ -236,6 +240,15 @@ class HttpApiTests(unittest.TestCase):
             {"cookies_netscape": "not a Netscape cookie file"},
         )
         self.assertEqual(status, 400)
+
+    def test_only_the_extension_can_open_a_video(self):
+        good = {"url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}
+        self.assertEqual(self.request("POST", "/api/open_youtube", good)[0], 200)
+        self.assertEqual(self.request("POST", "/api/open_youtube", {"url": "https://malo.example"})[0], 400)
+        self.server.bridge_instance.greetings.clear()
+        for origin in ("https://www.youtube.com", "https://jkanime.net"):
+            self.assertEqual(self.request("POST", "/api/open_youtube", good, origin=origin)[0], 403)
+        self.assertEqual(self.server.bridge_instance.greetings, [])
 
 
 if __name__ == "__main__":

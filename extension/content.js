@@ -1,152 +1,22 @@
-(function observeManifestResources() {
-  const seenManifestUrls = new Set();
-  const MAIN_WORLD_SOURCE = 'aurion-main-world';
-  const MAIN_WORLD_MESSAGE = 'AURION_MANIFEST_RESOURCE';
+/*
+ * Va solo en la página principal de una web de anime: pone nombre al episodio y enseña la barra.
+ */
+(() => {
+  if (globalThis.__aurionPage) return;
+  globalThis.__aurionPage = true;
 
-  function reportManifest(rawUrl, contentType = '') {
-    try {
-      const resourceUrl = new URL(String(rawUrl || ''), window.location.href);
-      if (!['http:', 'https:'].includes(resourceUrl.protocol)) return;
-
-      const mime = String(contentType || '').split(';', 1)[0].trim().toLowerCase();
-      const isManifestUrl = /\.(?:mpd|m3u8)$/i.test(resourceUrl.pathname);
-      const isManifestMime = mime.includes('dash+xml') || mime.includes('mpegurl');
-      if (!isManifestUrl && !isManifestMime) return;
-
-      const normalizedUrl = resourceUrl.href;
-      if (seenManifestUrls.has(normalizedUrl)) return;
-      seenManifestUrls.add(normalizedUrl);
-
-      const pending = chrome.runtime.sendMessage({
-        type: 'MANIFEST_RESOURCE_FOUND',
-        url: normalizedUrl,
-        contentType: mime
-      });
-      if (pending && typeof pending.catch === 'function') pending.catch(() => {});
-    } catch (_) {}
-  }
-
-  window.addEventListener('message', (event) => {
-    if (
-      event.source !== window
-      || event.data?.source !== MAIN_WORLD_SOURCE
-      || event.data?.type !== MAIN_WORLD_MESSAGE
-    ) return;
-
-    reportManifest(event.data.url, event.data.contentType);
-  });
-
-  try {
-    performance.getEntriesByType('resource').forEach((entry) => reportManifest(entry.name));
-    const observer = new PerformanceObserver((list) => {
-      list.getEntries().forEach((entry) => reportManifest(entry.name));
-    });
-    observer.observe({ type: 'resource', buffered: true });
-  } catch (_) {}
-})();
-
-// Todos los marcos responden: así se sabe qué reproductor sigue en la página y se ve.
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  if (msg?.type === 'AURION_FRAME_STATE') {
-    sendResponse({ visible: window.innerWidth > 1 && window.innerHeight > 1 });
-  }
-  return false;
-});
-
-if (window.top !== window) {
-  // EJECUCIÓN EN IFRAMES: Detectar resolución nativa y fuentes <video src="http..."> directas
-  let lastReportedSrc = '';
-
-  function checkNativeVideoAndSource() {
-    // Si este iframe es un embed de MEGA, notificar SOLO si el vídeo tiene vista previa real reproducible
-    const href = window.location.href || '';
-    if (href.includes('mega.nz/embed/') && href.includes('#') && href !== lastReportedSrc) {
-      const megaVideo = document.querySelector('video');
-      const bodyTxt = (document.body?.innerText || '').toLowerCase();
-      const isUnavailable = bodyTxt.includes('preview is not available') ||
-                            bodyTxt.includes('vista previa no está disponible') ||
-                            bodyTxt.includes('vista previa no disponible');
-
-      if (megaVideo && !isUnavailable && (megaVideo.readyState >= 1 || megaVideo.src || megaVideo.currentSrc)) {
-        lastReportedSrc = href;
-        try {
-          chrome.runtime.sendMessage({
-            type: 'MEGA_EMBED_FOUND',
-            url: href,
-            resolution: megaVideo.videoHeight > 0 ? `${megaVideo.videoHeight}p` : 'Auto'
-          });
-        } catch (_) {}
-      }
-    }
-
-    const v = document.querySelector('video');
-    if (!v) return;
-
-    if (v.videoHeight > 0) {
-      window.top.postMessage({
-        aurionType: 'NATIVE_RES_DETECTED',
-        height: v.videoHeight,
-        resolution: `${v.videoHeight}p`,
-        src: v.currentSrc || v.src || '',
-        frameUrl: window.location.href
-      }, '*');
-    }
-
-    const src = v.currentSrc || v.src || '';
-    if (src && src.startsWith('http') && !src.startsWith('blob:') && src !== lastReportedSrc) {
-      lastReportedSrc = src;
-      try {
-        chrome.runtime.sendMessage({
-          type: 'DOM_VIDEO_SRC_FOUND',
-          url: src,
-          frameUrl: window.location.href
-        });
-      } catch (_) {}
-    }
-  }
-
-  document.addEventListener('loadedmetadata', checkNativeVideoAndSource, true);
-  document.addEventListener('play', checkNativeVideoAndSource, true);
-  document.addEventListener('playing', checkNativeVideoAndSource, true);
-  setInterval(checkNativeVideoAndSource, 1200);
-
-} else {
-  // EJECUCIÓN EN LA VENTANA PRINCIPAL
   let activeMedia = null;
   let detectedStreams = [];
   let chosenUrl = '';
-  let isHostMuted = false;
   let bar = null;
   let dismissed = false;
   let delivery = { url: '', state: 'idle', message: '' };
+  let watching = null;           // lo que se ve ahora mismo: { src, resolution, origin }
+  const watchedQuality = new Map(); // dirección → calidad que se vio de verdad
+  let placeTimer = 0;
 
-  const currentHostname = window.location.hostname;
-
-  function syncMutedState(callback) {
-    try {
-      chrome.storage.local.get(['disabledHosts'], (res) => {
-        const list = res?.disabledHosts || [];
-        isHostMuted = list.includes(currentHostname);
-        if (isHostMuted) bar?.hide();
-        if (typeof callback === 'function') callback(isHostMuted);
-      });
-    } catch (_) {
-      if (typeof callback === 'function') callback(false);
-    }
-  }
-
-  syncMutedState();
-
-  try {
-    chrome.storage.onChanged.addListener((changes, area) => {
-      if (area === 'local' && changes.disabledHosts) {
-        const newList = changes.disabledHosts.newValue || [];
-        isHostMuted = newList.includes(currentHostname);
-        if (isHostMuted) bar?.hide();
-        else if (activeMedia) showMedia(activeMedia, detectedStreams);
-      }
-    });
-  } catch (_) {}
+  // La barra de antes de recargar la extensión ya no funciona.
+  document.querySelectorAll('aurion-bar').forEach((old) => old.remove());
 
   // Los streams de VOE, Streamtape, MixDrop, etc. se capturan directamente por red (.m3u8 / .mp4)
   // y MEGA se notifica desde dentro de su iframe solo cuando el vídeo es reproducible.
@@ -420,7 +290,8 @@ if (window.top !== window) {
     activeMedia = null;
     detectedStreams = [];
     chosenUrl = '';
-    bar?.hide();
+    watching = null;
+    hideBar();
   }
 
   function showMedia(media, list = []) {
@@ -429,28 +300,54 @@ if (window.top !== window) {
     detectedStreams = list.length > 0 ? list : [media];
     activeMedia = detectedStreams.find(x => x.url === chosenUrl) || media;
 
-    syncMutedState((muted) => {
-      if (muted || dismissed || !activeMedia || !document.body) return;
-      bar ||= AurionPlayerBar.create({
-        onSend: sendActiveMedia,
-        onChoose: (index) => {
-          if (!detectedStreams[index]) return;
-          activeMedia = detectedStreams[index];
-          chosenUrl = activeMedia.url;
-          renderBar();
-        },
-        onClose: () => {
-          dismissed = true;
-          bar.hide();
-        }
-      });
-      renderBar();
-      bar.show();
+    applyWatchedQuality();
+    if (dismissed || !document.body) return;
+    bar ||= AurionPlayerBar.create({
+      onSend: sendActiveMedia,
+      onChoose: (index) => {
+        if (!detectedStreams[index]) return;
+        activeMedia = detectedStreams[index];
+        chosenUrl = activeMedia.url;
+        renderBar();
+      },
+      onClose: () => {
+        dismissed = true;
+        hideBar();
+      }
     });
+    renderBar();
+    bar.show();
+    // La página puede recolocar el reproductor sin avisar.
+    placeTimer ||= setInterval(keepInPlace, 2000);
   }
 
-  // La página puede recolocar el reproductor sin avisar.
-  setInterval(() => bar?.place(), 2000);
+  function hideBar() {
+    clearInterval(placeTimer);
+    placeTimer = 0;
+    bar?.hide();
+  }
+
+  function keepInPlace() {
+    if (!globalThis.chrome?.runtime?.id) hideBar();
+    else if (!document.hidden) bar.place();
+  }
+
+  // Lo que se está viendo no siempre es la mejor calidad: no sustituye a la anunciada.
+  // Pero si lo que se ve es el propio archivo, su calidad es esa y no la que sugiera la dirección.
+  function applyWatchedQuality(isNew = false) {
+    if (!activeMedia) return false;
+    const { url, protocol, resolution, pageUrl } = activeMedia;
+    const isThisFile = protocol === 'http' && watching?.src === url;
+    // Lo visto antes de este aviso solo vale si es del mismo reproductor, no del servidor anterior.
+    const isThisPlayer = Boolean(watching) && (isNew || `${pageUrl || ''}/`.startsWith(`${watching.origin}/`));
+    if (isThisFile || (isThisPlayer && (!resolution || resolution === 'Auto'))) {
+      watchedQuality.set(url, watching.resolution);
+    }
+    const seen = watchedQuality.get(url);
+    if (!seen || seen === resolution) return false;
+    activeMedia.resolution = seen;
+    return true;
+  }
 
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg.type === 'AURION_MEDIA_DETECTED') {
@@ -475,17 +372,12 @@ if (window.top !== window) {
           || !/^\d{3,4}p$/.test(newRes)
         ) return;
 
-        // Lo que se está viendo no siempre es la mejor calidad: no sustituye a la anunciada.
-        // Pero si lo que se ve es el propio archivo, su calidad es esa y no la que sugiera la dirección.
-        const isThisFile = activeMedia?.protocol === 'http' && event.data.src === activeMedia.url;
-        if (activeMedia && activeMedia.resolution !== newRes
-          && (isThisFile || !activeMedia.resolution || activeMedia.resolution === 'Auto')) {
-          activeMedia.resolution = newRes;
-          renderBar();
-        }
+        // Puede llegar antes que el aviso del vídeo: se guarda para entonces.
+        watching = { src: String(event.data.src || ''), resolution: newRes, origin: event.origin };
+        if (applyWatchedQuality(true)) renderBar();
       } catch (_) {
         return;
       }
     }
   });
-}
+})();

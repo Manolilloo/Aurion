@@ -289,7 +289,7 @@ window.SettingsView = (function () {
       const peak = 1.6;
       bar.getAnimations().forEach(animation => animation.cancel());
       bar.animate([{ transform: 'scaleY(1)' }, { transform: `scaleY(${peak})`, offset: .22 }, { transform: 'scaleY(1)' }],
-        { duration: sound === 'finish' ? 520 : 300, delay: sound === 'finish' ? (i >> 2) * 85 : Math.abs(i - 7.5) * 14, easing: 'ease-out' });
+        { duration: sound === 'finish' ? 520 : 300, delay: sound === 'finish' ? (i >> 2) * 120 : Math.abs(i - 7.5) * 14, easing: 'ease-out' });
     });
   }
 

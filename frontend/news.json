@@ -1,5 +1,32 @@
 [
 {
+  "version": "2.1.1",
+  "date": "2026-12-25",
+  "title": "De YouTube a Aurion con un clic.",
+  "items": [
+    {
+      "kind": "new",
+      "title": "Botón en YouTube",
+      "text": "Junto a «Me gusta» y «Compartir». Lo pulsas y Aurion abre ese vídeo para que elijas la calidad."
+    },
+    {
+      "kind": "new",
+      "title": "Clic derecho en YouTube",
+      "text": "«Abrir en Aurion» en miniaturas, Shorts y listas, sin entrar en el vídeo."
+    },
+    {
+      "kind": "better",
+      "title": "La extensión, solo en tus webs de anime",
+      "text": "En las demás no carga nada. Si te falta una, se añade desde su icono."
+    },
+    {
+      "kind": "better",
+      "title": "Sonidos nuevos",
+      "text": "Madera, papel y notas de kalimba en lugar de los pitidos. Escúchalos en Ajustes, Sonido."
+    }
+  ]
+},
+{
   "version": "2.1.0",
   "date": "2026-12-25",
   "title": "Los Ajustes, nuevos de arriba abajo.",

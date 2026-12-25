@@ -12,9 +12,18 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 // Los objetos creados dentro de vm tienen otro prototipo: se comparan como datos.
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
-function startBackground({ session = {}, local = {}, version = null, agent = "", brands = [], cookies = [], syncCookies = false, onFetch } = {}) {
+function startBackground({ session = {}, local = {}, version = null, codeVersion = version, agent = "", brands = [], cookies = [], syncCookies = false, onFetch,
+  tabs = [{ id: 1, url: "https://portal.example/ver/demo-1" }], customHosts = ["portal.example"] } = {}) {
   const listeners = {};
-  const event = (name) => ({ addListener: (fn) => (listeners[name] ||= []).push(fn) });
+  const filters = {};
+  const event = (name) => ({
+    addListener: (fn, filter) => { (listeners[name] ||= []).push(fn); (filters[name] ||= new Map()).set(fn, filter); },
+    removeListener: (fn) => { listeners[name] = (listeners[name] || []).filter((known) => known !== fn); }
+  });
+  const injected = [];
+  const menus = [];
+  const tabReloads = [];
+  local.customHosts ??= customHosts;
   const rules = new Map();
   const sent = [];
   const reloads = { count: 0 };
@@ -24,7 +33,7 @@ function startBackground({ session = {}, local = {}, version = null, agent = "",
 
   const chrome = {
     webRequest: { onBeforeRequest: event("request"), onHeadersReceived: event("headers"), onBeforeRedirect: event("redirect") },
-    runtime: { id: EXTENSION_ID, onMessage: event("message"), onStartup: event("startup"), onInstalled: event("installed"),
+    runtime: { getURL: (file) => `chrome-extension://aurion/${file}`, id: EXTENSION_ID, onMessage: event("message"), onStartup: event("startup"), onInstalled: event("installed"),
       getManifest: () => { if (!version) throw new Error("sin saludo"); return { version }; },
       reload: () => { reloads.count += 1; } },
     tabs: {
@@ -32,6 +41,8 @@ function startBackground({ session = {}, local = {}, version = null, agent = "",
       onUpdated: event("updated"),
       onRemoved: event("removed"),
       get: async () => ({ url: "https://portal.example/ver/demo-1" }),
+      query: async ({ url } = {}) => structuredClone(url ? tabs.filter((tab) => tab.url.startsWith(url.replace("*", ""))) : tabs),
+      reload: async (tabId) => { tabReloads.push(tabId); },
       sendMessage: async (tabId, message, options) => {
         if (message.type !== "AURION_FRAME_STATE") { sent.push(plain(message)); return undefined; }
         if (!documents.has(options.documentId)) {
@@ -56,9 +67,13 @@ function startBackground({ session = {}, local = {}, version = null, agent = "",
       },
       onChanged: event("changed")
     },
+    webNavigation: { onBeforeNavigate: event("navigate"), onCommitted: event("committed") },
+    contextMenus: { onClicked: event("menu"), removeAll: async () => { menus.length = 0; }, create: (menu) => menus.push(menu) },
     alarms: { create() {}, clear() {}, onAlarm: event("alarm") },
     scripting: {
-      executeScript: async ({ target }) => {
+      executeScript: async ({ target, files, world }) => {
+        if (target.allFrames) return [{ frameId: 0, documentId: "top", result: false }];
+        if (files) { injected.push(`${target.tabId}/${target.documentIds?.[0] || "page"}: ${files.join(" ")}${world ? " " + world : ""}`); return []; }
         if (!documents.has(target.documentIds[0])) throw new Error("No document");
         return [{ result: true }];
       }
@@ -83,9 +98,9 @@ function startBackground({ session = {}, local = {}, version = null, agent = "",
     chrome, fetch: fetchStub, URL, AbortController, setTimeout, clearTimeout, TextEncoder, TextDecoder, console
   });
   context.importScripts = (...names) => names.forEach((name) => vm.runInContext(read(name), context));
-  vm.runInContext(read("background.js"), context);
+  vm.runInContext(read("worker.js").replace(/(CODE_VERSION = )'[^']+'/, `$1'${codeVersion}'`), context);
 
-  const request = (url, extra = {}) => listeners.request.forEach((fn) => fn({
+  const request = (url, extra = {}) => (listeners.request || []).forEach((fn) => fn({
     url, tabId: 1, frameId: 2, initiator: PLAYER, type: "xmlhttprequest", documentId: "doc-1", ...extra
   }));
   const headers = (url, values, extra = {}) => listeners.headers.forEach((fn) => fn({
@@ -99,7 +114,20 @@ function startBackground({ session = {}, local = {}, version = null, agent = "",
   const media = (tabId = 1) => new Promise((resolve) => {
     listeners.message[0]({ type: "GET_MEDIA_INFO", tabId }, {}, (reply) => resolve(plain(reply.mediaList)));
   });
-  return { listeners, documents, redirect, message, request, headers, media, session, rules, sent, fetches, reloads };
+  const navigate = async (url, extra = {}) => {
+    const details = { tabId: 1, frameId: 0, documentId: "top", url, ...extra };
+    const matches = (fn) => filters.navigate.get(fn).url.some(({ hostContains = "", hostSuffix = "" }) => {
+      const { hostname } = new URL(url);
+      return hostname.includes(hostContains) && hostname.endsWith(hostSuffix);
+    });
+    [...(listeners.navigate || [])].filter(matches).forEach((fn) => fn(details));
+    await settle();
+    [...(listeners.committed || [])].forEach((fn) => fn(details));
+    await settle();
+  };
+  const ask = (data, sender = { url: "chrome-extension://aurion/popup.html" }) => new Promise((resolve) => { listeners.message[0](data, sender, resolve); });
+  return { listeners, filters, documents, redirect, message, request, headers, media, session, rules, sent, fetches, reloads,
+    injected, menus, tabReloads, navigate, ask, tabs, local };
 }
 
 test("a manifest is found even inside embed-looking folders or odd domains", async () => {
@@ -211,38 +239,72 @@ test("the YouTube session is sent as real Netscape lines", async () => {
   assert.ok(text.endsWith("\n"));
 });
 
-test("the popup sends the stream type and the player address", async () => {
+async function openPopup({ url = "https://jkanime.net/demo/1/", local = {}, mediaList = [], isAurionOpen = true } = {}) {
   const posts = [];
+  const messages = [];
   const elements = {};
-  const element = () => ({ style: {}, handlers: {}, addEventListener(name, fn) { this.handlers[name] = fn; }, appendChild() {} });
-  const media = { url: "https://cdn.example/play/9f8a", protocol: "hls", resolution: "1080p", bytes: 5, pageUrl: PLAYER, source: "HLS STREAM" };
+  const element = (tag = "") => ({
+    tag, handlers: {}, attributes: {}, children: [], textContent: "", hidden: false,
+    addEventListener(name, fn) { this.handlers[name] = fn; },
+    setAttribute(name, value) { this.attributes[name] = value; },
+    append(...nodes) { this.children.push(...nodes); },
+    replaceChildren(...nodes) { this.children = nodes; }
+  });
   let onReady;
   const context = vm.createContext({
-    URL, setTimeout: () => 0,
-    alert: (text) => { throw new Error(text); },
-    fetch: async (url, options) => { posts.push(JSON.parse(options.body)); return { ok: true }; },
-    document: {
-      addEventListener: (_name, fn) => { onReady = fn; },
-      getElementById: (id) => (elements[id] ||= element()),
-      createElement: () => Object.assign(element(), { querySelector: () => element() })
+    URL, window: { close() {} },
+    fetch: async (_url, options) => {
+      if (!isAurionOpen) throw new Error("cerrado");
+      posts.push(JSON.parse(options.body));
+      return { ok: true };
     },
+    document: { addEventListener: (_name, fn) => { onReady = fn; }, getElementById: (id) => (elements[id] ||= element()), createElement: element },
     chrome: {
-      storage: { local: { get: (_keys, callback) => callback({}), set() {} } },
-      tabs: {
-        query: async () => [{ id: 1, title: "Demo 1 - Portal", url: "https://portal.example/ver/demo-1" }],
-        sendMessage: async () => ({ title: "Demo - Ep 1" })
-      },
-      runtime: { sendMessage: (_message, callback) => callback({ mediaList: [media] }) }
+      storage: { local: { get: async () => local, set() {} } },
+      tabs: { query: async () => [{ id: 1, title: "Demo 1 - Portal", url }], sendMessage: async () => ({ title: "Demo - Ep 1" }) },
+      runtime: { sendMessage: async (message) => { messages.push(plain(message)); return message.type === "GET_MEDIA_INFO" ? { mediaList } : { ok: true }; } }
     }
   });
-  vm.runInContext(read("popup.js"), context);
+  ["sites.js", "player_bar.js", "popup.js"].forEach((name) => vm.runInContext(read(name), context));
   await onReady();
-  await elements["btn-send-manual"].handlers.click();
-  await settle();
+  return { elements, posts, messages };
+}
+
+test("the popup sends the stream type and the player address", async () => {
+  const media = { url: "https://cdn.example/play/9f8a", protocol: "hls", resolution: "1080p", bytes: 5, pageUrl: PLAYER, source: "HLS STREAM" };
+  const { elements, posts } = await openPopup({ mediaList: [media] });
+  const [label, button] = elements["detected-streams-list"].children[0].children;
+  assert.equal(label.textContent, "1080p, unos 1 MB");
+  await button.handlers.click();
+  assert.equal(button.textContent, "Enviado");
   assert.deepEqual(posts, [{
     page_title: "Demo - Ep 1", page_url: PLAYER, stream_url: media.url,
     protocol: "hls", resolution: "1080p", bytes: 5
   }]);
+
+  const closed = await openPopup({ mediaList: [media], isAurionOpen: false });
+  const retry = closed.elements["detected-streams-list"].children[0].children[1];
+  await retry.handlers.click();
+  assert.deepEqual([retry.textContent, retry.disabled], ["Abre Aurion", false]);
+});
+
+test("the popup turns a site on or off and never offers it on browser pages", async () => {
+  const anime = await openPopup();
+  assert.equal(anime.elements["btn-toggle-site"].attributes["aria-checked"], "true");
+  assert.equal(anime.elements["btn-use-site"].hidden, true);
+  await anime.elements["btn-toggle-site"].handlers.click();
+  assert.deepEqual(anime.messages.at(-1), { type: "AURION_SET_SITE", host: "jkanime.net", isOn: false, tabId: 1 });
+
+  const other = await openPopup({ url: "https://www.noticias.example/video" });
+  assert.equal(other.elements["btn-use-site"].hidden, false);
+  assert.equal(other.elements["btn-toggle-site"].hidden, true);
+  assert.equal(other.elements.videos.hidden, true);
+  await other.elements["btn-use-site"].handlers.click();
+  assert.deepEqual(other.messages, [{ type: "AURION_SET_SITE", host: "noticias.example", isOn: true, tabId: 1 }]);
+
+  const internal = await openPopup({ url: "brave://extensions/" });
+  assert.equal(internal.elements["btn-use-site"].hidden, true);
+  assert.equal(internal.elements["btn-toggle-site"].hidden, true);
 });
 
 const MASTER = `#EXTM3U
@@ -397,7 +459,7 @@ function cleanTitle(address, title, heading = "") {
   const window = { location: new URL(address), addEventListener() {}, innerWidth: 1000, innerHeight: 700 };
   window.top = window;
   const context = vm.createContext({
-    chrome, window, URL, setInterval() {}, setTimeout() {}, clearTimeout() {},
+    chrome, window, URL, setInterval() {}, clearInterval() {}, setTimeout() {}, clearTimeout() {},
     performance: { getEntriesByType: () => [] },
     PerformanceObserver: class { observe() {} },
     document: {
@@ -457,9 +519,7 @@ function createBarPage() {
   };
   window.top = window;
   vm.runInContext(read("content.js"), vm.createContext({
-    chrome, window, URL, setInterval() {}, setTimeout() {}, clearTimeout() {},
-    performance: { getEntriesByType: () => [] },
-    PerformanceObserver: class { observe() {} },
+    chrome, window, URL, setInterval() {}, clearInterval() {}, setTimeout() {}, clearTimeout() {},
     MutationObserver: class { observe() {} disconnect() {} },
     AurionPlayerBar: { create: () => ({ render: (view) => { page.shown = view.media.resolution; }, show() {}, hide() {}, place() {} }) },
     document: { title: "Demo", body: {}, documentElement: {}, querySelectorAll: () => [], getElementById: () => null, addEventListener() {} }
@@ -480,6 +540,18 @@ test("the bar shows the quality of the file being watched, not the one its addre
   assert.equal(page.shown, "1080p");
   page.watching(file, "720p");
   assert.equal(page.shown, "720p");
+});
+
+test("a quality seen before its video is announced is kept, unless it was another player", () => {
+  const page = createBarPage();
+  page.watching("blob:https://player.example/1", "1080p");
+  page.detect({ url: "https://cdn.example/a.m3u8", protocol: "hls", resolution: "Auto", pageUrl: "https://otro.example" });
+  assert.equal(page.shown, "Auto");
+  page.detect({ url: "https://cdn.example/b.m3u8", protocol: "hls", resolution: "Auto", pageUrl: "https://player.example" });
+  assert.equal(page.shown, "1080p");
+  // El mismo vídeo se vuelve a anunciar al conocerse su tamaño.
+  page.detect({ url: "https://cdn.example/b.m3u8", protocol: "hls", resolution: "Auto", bytes: 9, pageUrl: "https://portal.example/ver/demo-1" });
+  assert.equal(page.shown, "1080p");
 });
 
 test("a list with several qualities keeps the best one while a lower one is playing", () => {
@@ -514,8 +586,7 @@ test("a fresh install greets at once and browsing does not repeat it every time"
   const app = startBackground({ version: "3.4.0", session: { aurionHelloAt: Date.now() }, onFetch: aurionWith("3.4.0") });
   await settle();
   assert.equal(greetings(app).length, 0);
-  app.listeners.updated.forEach((fn) => fn(1, { status: "complete" }, { url: "https://portal.example/" }));
-  await settle();
+  await app.navigate("https://portal.example/ver/demo-2");
   assert.equal(greetings(app).length, 0);
   app.listeners.installed.forEach((fn) => fn({ reason: "install" }));
   await settle();
@@ -539,9 +610,232 @@ test("a newer version in Aurion's folder is loaded once, and never with a video 
   assert.equal(busy.reloads.count, 0);
 });
 
+test("code left over from the previous version reloads itself once", async () => {
+  const local = {};
+  const stale = { version: "4.2.0", codeVersion: "4.1.1", local, onFetch: aurionWith("4.2.0") };
+  const app = startBackground(stale);
+  await settle();
+  assert.equal(app.reloads.count, 1);
+  assert.equal(greetings(app).length, 0);
+
+  const again = startBackground(stale);
+  await settle();
+  assert.equal(again.reloads.count, 0);
+  assert.equal(greetings(again).length, 1);
+});
+
+test("the background code carries the version of the manifest", () => {
+  const manifest = JSON.parse(read("manifest.json"));
+  assert.equal(read(manifest.background.service_worker).match(/CODE_VERSION = '([^']+)'/)[1], manifest.version);
+});
+
 test("a closed Aurion does not break the extension", async () => {
   const app = startBackground({ version: "3.4.0", onFetch: (url) => { if (url.endsWith("/api/hello")) throw new Error("cerrado"); } });
   app.request("https://cdn.example/hls/master.m3u8");
   await settle();
   assert.equal((await app.media()).length, 1);
+});
+
+// ---------------------------------------------------------------- solo en las webs de anime
+
+const WATCHED = ["request", "redirect", "headers", "committed", "updated", "removed"];
+const watched = (app) => WATCHED.filter((name) => app.listeners[name]?.length);
+
+function loadSites() {
+  const context = vm.createContext({ URL });
+  vm.runInContext(read("sites.js"), context);
+  return context.AurionSites;
+}
+
+test("only anime sites count, whatever their domain is this month", () => {
+  const { isSiteUrl } = loadSites();
+  const yes = ["https://www3.animeflv.net/ver/x-1", "https://animeflv.net/", "https://jkanime.net/x/1/", "https://monoschinos2.com/ver/x",
+    "https://monoschinos.st/", "https://tioanime.com/ver/x-1", "https://veranime.ninja/ver/x/"];
+  const no = ["https://www.youtube.com/watch?v=1", "https://www.twitch.tv/x", "https://x.com/i/status/1", "https://myanimelist.net/anime/1",
+    "https://animeflv.malo.example/", "https://noesjkanime.net/", "https://example.com/?u=jkanime.net", "chrome://extensions", "file:///C:/jkanime.net/a.html", ""];
+  yes.forEach((url) => assert.equal(isSiteUrl(url), true, url));
+  no.forEach((url) => assert.equal(isSiteUrl(url), false, url));
+  assert.equal(isSiteUrl("https://www4.animeflv.net/ver/x", { disabledHosts: ["www3.animeflv.net"] }), false);
+  assert.equal(isSiteUrl("https://ver.mianime.example/x", { customHosts: ["mianime.example"] }), true);
+  assert.equal(isSiteUrl("https://nomianime.example/x", { customHosts: ["mianime.example"] }), false);
+});
+
+test("every site bubble of the app with downloads is covered by the extension", () => {
+  const app = fs.readFileSync(path.join(__dirname, "../frontend/js/app.js"), "utf8");
+  const urls = [...app.matchAll(/\{ id: '(\w+)', title: '[^']+', url: '([^']+)'/g)].filter(([, id]) => !["CR", "JW"].includes(id));
+  assert.ok(urls.length >= 5);
+  const { isSiteUrl } = loadSites();
+  urls.forEach(([, , url]) => assert.equal(isSiteUrl(url), true, url));
+});
+
+test("with no anime site open the extension listens to nothing and touches no page", async () => {
+  const app = startBackground({ customHosts: [], tabs: [{ id: 1, url: "https://www.youtube.com/watch?v=1" }, { id: 2, url: "https://news.example/" }] });
+  assert.deepEqual(watched(app), WATCHED); // mientras no sabe qué pestañas hay, no puede perder avisos
+  app.request("https://cdn.example/hls/master.m3u8");
+  await settle();
+  assert.deepEqual(watched(app), []);
+  assert.deepEqual(await app.media(), []);
+  await app.navigate("https://www.twitch.tv/directo");
+  assert.deepEqual(app.injected, []);
+  assert.deepEqual(app.sent, []);
+});
+
+test("opening an episode starts it and leaving the site stops it", async () => {
+  const app = startBackground({ customHosts: [], tabs: [{ id: 1, url: "https://news.example/" }] });
+  await settle();
+  await app.navigate("https://jkanime.net/demo/1/");
+  assert.deepEqual(watched(app), WATCHED);
+  assert.deepEqual(app.injected, ["1/top: page_network_observer.js MAIN", "1/top: frame.js player_bar.js content.js"]);
+
+  app.injected.length = 0;
+  for (const fn of app.listeners.committed) {
+    fn({ tabId: 1, frameId: 7, documentId: "player", url: "https://player.example/e/1" });
+    fn({ tabId: 2, frameId: 7, documentId: "ajeno", url: "https://player.example/e/1" });
+  }
+  await settle();
+  assert.deepEqual(app.injected, ["1/player: page_network_observer.js MAIN", "1/player: frame.js"]);
+
+  app.request("https://cdn.example/hls/master.m3u8");
+  app.request("https://cdn.example/otro/master.m3u8", { tabId: 2 });
+  await settle();
+  assert.equal((await app.media(1)).length, 1);
+  assert.deepEqual(await app.media(2), []);
+
+  await app.navigate("https://news.example/");
+  assert.deepEqual(watched(app), []);
+  assert.deepEqual(await app.media(1), []);
+});
+
+test("a request that wakes the extension up is not lost", async () => {
+  const app = startBackground({ customHosts: [], tabs: [{ id: 1, url: "https://tioanime.com/ver/demo-1" }] });
+  app.request("https://cdn.example/hls/master.m3u8");
+  await settle();
+  assert.equal((await app.media()).length, 1);
+  assert.deepEqual(app.injected, ["1/top: page_network_observer.js MAIN", "1/top: frame.js player_bar.js content.js"]);
+});
+
+test("a site can be added and removed from the popup", async () => {
+  const tabs = [{ id: 1, url: "https://www.mianime.example/ver/1" }];
+  const app = startBackground({ customHosts: [], tabs });
+  await settle();
+  assert.deepEqual(watched(app), []);
+  assert.equal((await app.ask({ type: "AURION_SET_SITE", host: "www.mianime.example", isOn: true, tabId: 1 })).ok, true);
+  assert.deepEqual(app.local.customHosts, ["mianime.example"]);
+  assert.deepEqual(app.tabReloads, [1]);
+  assert.deepEqual(watched(app), WATCHED);
+  app.request("https://cdn.example/hls/master.m3u8");
+  await settle();
+  assert.equal((await app.media()).length, 1);
+
+  await app.ask({ type: "AURION_SET_SITE", host: "mianime.example", isOn: false });
+  assert.equal(app.local.customHosts.length, 0);
+  assert.deepEqual(watched(app), []);
+  assert.equal(app.sent.at(-1).media, null);
+  assert.deepEqual(app.tabReloads, [1]);
+});
+
+test("an anime site that was turned off stays off, and comes back when asked", async () => {
+  const local = { disabledHosts: ["www3.animeflv.net"] };
+  const app = startBackground({ customHosts: [], local, tabs: [{ id: 1, url: "https://www3.animeflv.net/ver/demo-1" }] });
+  await settle();
+  await app.navigate("https://www3.animeflv.net/ver/demo-2");
+  assert.deepEqual(watched(app), []);
+  await app.ask({ type: "AURION_SET_SITE", host: "animeflv.net", isOn: true, tabId: 1 });
+  assert.deepEqual([local.disabledHosts, local.customHosts], [[], []]);
+  assert.deepEqual(watched(app), WATCHED);
+});
+
+test("a web page cannot turn sites on", async () => {
+  const app = startBackground();
+  await settle();
+  const page = { url: "https://malo.example/", tab: { id: 1 }, frameId: 0 };
+  app.listeners.message[0]({ type: "AURION_SET_SITE", host: "malo.example", isOn: true, tabId: 1 }, page, () => assert.fail("no se responde"));
+  await settle();
+  assert.deepEqual(app.local.customHosts, ["portal.example"]);
+});
+
+test("the YouTube session is only cleared when it was turned off", async () => {
+  const cleared = (app) => app.fetches.filter((item) => item.url.endsWith("/api/clear_cookies")).length;
+  const calm = startBackground({ version: "4.0.0", onFetch: aurionWith("4.0.0") });
+  await settle();
+  assert.equal(cleared(calm), 0);
+
+  const local = {};
+  const closed = startBackground({ local, onFetch: () => { throw new Error("cerrado"); } });
+  closed.listeners.changed.forEach((fn) => fn({ youtubeCookieSyncEnabled: { newValue: false } }, "local"));
+  await settle();
+  const later = startBackground({ version: "4.0.0", local, onFetch: aurionWith("4.0.0") });
+  await settle();
+  assert.equal(cleared(later), 1);
+  assert.equal(local.youtubeCookieClearPending, false);
+});
+
+// ---------------------------------------------------------------- YouTube: abrir en Aurion
+
+test("YouTube links are read whatever their shape, and a video inside a list is the video", () => {
+  const { readYoutubeLink, isSiteUrl } = loadSites();
+  const video = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
+  for (const url of [video, `${video}&list=PL1234567890&index=2&t=30s`, "https://youtu.be/dQw4w9WgXcQ?si=abc", "https://www.youtube.com/shorts/dQw4w9WgXcQ",
+    "https://m.youtube.com/watch?v=dQw4w9WgXcQ", "https://www.youtube.com/live/dQw4w9WgXcQ?feature=share"]) {
+    assert.deepEqual(plain(readYoutubeLink(url)), { kind: "video", url: video }, url);
+  }
+  assert.deepEqual(plain(readYoutubeLink("https://www.youtube.com/playlist?list=PL1234567890")),
+    { kind: "playlist", url: "https://www.youtube.com/playlist?list=PL1234567890" });
+  for (const url of ["https://www.youtube.com/", "https://www.youtube.com/@canal", "https://www.youtube.com/watch", "https://www.youtube.com/playlist?list=WL",
+    "https://www.youtube.com/watch?v=corto", "https://youtube.com.malo.example/watch?v=dQw4w9WgXcQ", "https://vimeo.com/watch?v=dQw4w9WgXcQ", "", undefined]) {
+    assert.equal(readYoutubeLink(url), null, String(url));
+  }
+  assert.equal(isSiteUrl(video, { customHosts: ["youtube.com"] }), false);
+});
+
+test("the YouTube button and the right-click menu open the video in Aurion", async () => {
+  const app = startBackground({ customHosts: [], tabs: [{ id: 4, url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" }] });
+  await settle();
+  assert.deepEqual(watched(app), [], "en YouTube no se escucha nada");
+  const opened = () => app.fetches.filter((item) => item.url.endsWith("/api/open_youtube")).map((item) => JSON.parse(item.options.body).url);
+
+  const answer = await app.ask({ type: "AURION_OPEN_YOUTUBE", url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=5" }, { tab: { id: 4 } });
+  assert.equal(answer.ok, true);
+  app.listeners.menu[0]({ linkUrl: "https://www.youtube.com/shorts/abcdefghijk", pageUrl: "https://www.youtube.com/" }, { id: 4 });
+  app.listeners.menu[0]({ pageUrl: "https://www.youtube.com/playlist?list=PL1234567890" }, { id: 4 });
+  await settle();
+  assert.deepEqual(opened(), ["https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://www.youtube.com/watch?v=abcdefghijk", "https://www.youtube.com/playlist?list=PL1234567890"]);
+  assert.equal((await app.ask({ type: "AURION_OPEN_YOUTUBE", url: "https://malo.example/" }, { tab: { id: 4 } })).ok, false);
+  assert.equal(opened().length, 3);
+});
+
+test("a right click with Aurion closed or still old says why", async () => {
+  const failing = (status) => startBackground({ onFetch: (url) => {
+    if (!url.endsWith("/api/open_youtube")) return undefined;
+    if (!status) throw new Error("cerrado");
+    return { ok: false, status, headers: { get: () => null } };
+  } });
+  for (const [status, expected] of [[0, { ok: false, offline: true, isOld: false }], [404, { ok: false, offline: false, isOld: true }]]) {
+    const app = failing(status);
+    app.listeners.menu[0]({ linkUrl: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" }, { id: 1 });
+    await settle();
+    assert.deepEqual(plain(app.sent.at(-1)), { type: "AURION_YOUTUBE_RESULT", result: expected });
+  }
+});
+
+test("the right-click menu follows its switch, and open YouTube tabs get the button on install", async () => {
+  const local = {};
+  const app = startBackground({ customHosts: [], local, tabs: [{ id: 4, url: "https://www.youtube.com/" }, { id: 5, url: "https://news.example/" }] });
+  await settle();
+  app.listeners.installed.forEach((fn) => fn({ reason: "update" }));
+  await settle();
+  assert.deepEqual(app.menus.map((menu) => menu.title), ["Abrir en Aurion", "Abrir en Aurion"]);
+  assert.deepEqual(app.injected, ["4/page: sites.js youtube.js"]);
+  local.youtubeEnabled = false;
+  app.listeners.changed.forEach((fn) => fn({ youtubeEnabled: { newValue: false } }, "local"));
+  await settle();
+  assert.deepEqual(app.menus, []);
+});
+
+test("the popup on YouTube opens the video instead of offering to use the site", async () => {
+  const { elements, messages } = await openPopup({ url: "https://www.youtube.com/watch?v=dQw4w9WgXcQ" });
+  assert.deepEqual([elements["btn-use-site"].hidden, elements["btn-toggle-site"].hidden, elements["btn-open-youtube"].hidden], [true, true, false]);
+  await elements["btn-open-youtube"].handlers.click();
+  assert.equal(messages.at(-1).type, "AURION_OPEN_YOUTUBE");
+  assert.equal((await openPopup({ url: "https://www.youtube.com/" })).elements["btn-open-youtube"].hidden, true);
 });
