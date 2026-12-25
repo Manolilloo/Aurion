@@ -32,11 +32,6 @@ const portalData = {
     { id: 'FLV', title: 'AnimeFLV', url: 'https://www3.animeflv.net/', search: 'https://www3.animeflv.net/browse?q={q}', note: 'Subtitulado', about: 'Subtitulado en español', tone: '#f08a24', icon: 'assets/icons/animeflv.png' },
     { id: 'CR', title: 'Crunchyroll', url: 'https://www.crunchyroll.com/es-es/', search: 'https://www.crunchyroll.com/es-es/search?q={q}', note: 'Oficial', about: 'Oficial, solo para ver', tone: '#ff6a13', icon: 'assets/icons/crunchyroll.png' },
     { id: 'JW', title: 'JustWatch', url: 'https://www.justwatch.com/es', search: 'https://www.justwatch.com/es/buscar?q={q}', note: 'Oficiales', about: 'Dice qué plataformas oficiales la tienen', tone: '#d9b13b', icon: 'assets/icons/justwatch.png' }
-  ],
-  movie: [
-    { id: 'PP', title: 'PelisPlus', url: 'https://pelisplushd.bz/', icon: 'assets/icons/pelisplus.png' },
-    { id: 'C3', title: 'Cuevana3', url: 'https://icuevana3.video/', icon: 'assets/icons/cuevana.png' },
-    { id: 'HDF', title: 'HDFull', url: 'https://dominioshdfull.com/', icon: 'assets/icons/hdfull.png' }
   ]
 };
 
@@ -58,25 +53,6 @@ const modeStates = window.modeStates = {
     tags: 'SISTEMA LISTO',
     accent1: '#00ffaa',
     accent2: '#8a2be2',
-    queue: []
-  },
-  movie: {
-    query: '',
-    prefix: '',
-    dir: '',
-    season: 1,
-    startEp: 1,
-    singleSeason: false,
-    saveCover: true,
-    openFolder: true,
-    fmt: 'mkv',
-    threads: '16',
-    simul: '4',
-    bg: '',
-    title: 'Esperando consulta...',
-    tags: 'SISTEMA LISTO',
-    accent1: '#ff3366',
-    accent2: '#ffaa00',
     queue: []
   },
   youtube: {
@@ -170,7 +146,7 @@ async function updateDiskTelemetry(path) {
   if (!data) return;
   notifyAnimeView('disk', data);
 
-  // Telemetría cabina Anime/Cine
+  // Controles ocultos de Anime
   const driveEl = document.getElementById('disk-drive-name');
   const freeEl = document.getElementById('disk-free-txt');
   const fillEl = document.getElementById('disk-bar-fill');
@@ -347,8 +323,8 @@ function saveCurrentState() {
       active_title: (state.title && state.title !== 'Esperando consulta...') ? state.title : '',
       active_tags: state.tags || '',
       active_bg: state.bg || '',
-      accent1: state.accent1 || (currentMode === 'movie' ? '#bf5af2' : '#00ffaa'),
-      accent2: state.accent2 || (currentMode === 'movie' ? '#5e5ce6' : '#00b4d8')
+      accent1: state.accent1 || '#00ffaa',
+      accent2: state.accent2 || '#00b4d8'
     }
   });
 }
@@ -411,7 +387,7 @@ function renderFullQueue(mode) {
 
   const singleSeasonBadge = document.getElementById('badge-single-season');
   if (singleSeasonBadge) {
-    singleSeasonBadge.style.display = mode === 'movie' ? 'none' : 'inline-block';
+    singleSeasonBadge.style.display = 'inline-block';
   }
 
   const list = modeStates[mode].queue || [];
@@ -568,53 +544,14 @@ function loadState(mode) {
   expandCenterWorkspace();
 
   const hasCover = typeof state.bg === 'string' && state.bg.trim() !== '' && state.bg !== 'none' && state.title && state.title !== 'Esperando consulta...';
-  const launcherCenter = document.getElementById('tour-launcher-center');
   const posterInfo = document.getElementById('poster-info-bar');
+  const storedBg = hasCover ? String(state.bg).match(/^url\((?:["']?)(https:\/\/[^"')]+)(?:["']?)\)$/i) : null;
+  const background = storedBg ? safeAurionBackground(storedBg[1]) : '';
 
-  if (hasCover) {
-    // Si ya hay carátula persistente, ocultamos por completo la tarjeta de "Iniciar tour"
-    if (launcherCenter) {
-      launcherCenter.classList.add('is-hidden');
-      launcherCenter.style.display = 'none';
-    }
-    if (posterInfo) posterInfo.style.display = 'block';
-
-    if (pTitle) pTitle.innerText = state.title;
-    if (pTags) pTags.textContent = state.tags || 'SISTEMA LISTO';
-    const storedBgMatch = String(state.bg || '').match(/^url\((?:["']?)(https:\/\/[^"')]+)(?:["']?)\)$/i);
-    const safeStoredBg = storedBgMatch ? safeAurionBackground(storedBgMatch[1]) : 'none';
-    if (mPoster) mPoster.style.backgroundImage = safeStoredBg;
-    if (aL1) aL1.style.backgroundImage = safeStoredBg;
-    if (aL2) aL2.style.backgroundImage = safeStoredBg;
-  } else {
-    // Solo si la app está completamente vacía se muestra la invitación central
-    if (launcherCenter) {
-      launcherCenter.classList.remove('is-hidden');
-      launcherCenter.style.display = 'flex';
-    }
-    if (posterInfo) posterInfo.style.display = 'none';
-
-    if (pTitle) {
-      pTitle.innerHTML = `
-        ¿NUEVO POR AQUÍ?
-        <div class="poster-help-hint" id="poster-help-trigger">
-          <span>PULSA</span>
-          <div class="liquid-help-btn mini-hint-btn">
-            <span class="liquid-help-glow"></span>
-            <span class="liquid-help-txt">?</span>
-          </div>
-          <span>PARA ABRIR LA GUÍA</span>
-        </div>
-      `;
-    }
-    if (pTags) pTags.innerHTML = 'AURION READY';
-    if (mPoster) {
-      mPoster.style.backgroundImage = '';
-      mPoster.style.removeProperty('background-image');
-    }
-    if (aL1) aL1.style.backgroundImage = '';
-    if (aL2) aL2.style.backgroundImage = '';
-  }
+  if (posterInfo) posterInfo.style.display = hasCover ? 'block' : 'none';
+  if (pTitle) pTitle.innerText = hasCover ? state.title : '';
+  if (pTags) pTags.textContent = (hasCover && state.tags) || 'SISTEMA LISTO';
+  [mPoster, aL1, aL2].forEach(layer => { if (layer) layer.style.backgroundImage = background; });
 
   applyChipsState(state);
   applyDynamicPalette(state.accent1, state.accent2);
@@ -634,12 +571,10 @@ function setAppMode(mode, save = true) {
   currentMode = window.currentMode = mode;
   if (typeof playSynth === 'function' && save) playSynth('chord');
 
-  const animeOpt = document.getElementById('mode-anime');
-  const movieOpt = document.getElementById('mode-movie');
   const sInput = document.getElementById('search-input');
   const cockpitGrid = document.getElementById('cockpit-grid');
 
-  document.body.classList.remove('mode-anime', 'mode-movie', 'mode-youtube');
+  document.body.classList.remove('mode-anime', 'mode-youtube');
   document.body.classList.add(`mode-${mode}`);
 
   // Marcar activa la opción correspondiente en el switch y desplazar el thumb
@@ -648,7 +583,7 @@ function setAppMode(mode, save = true) {
   });
 
   const settings = window.SettingsModule?.getSettings();
-  const visibleSections = (settings?.sectionsOrder || ['anime', 'movie', 'youtube'])
+  const visibleSections = (settings?.sectionsOrder || ['anime', 'youtube'])
     .filter(k => settings?.sectionsVisibility?.[k] !== false);
 
   const thumb = document.querySelector('#btn-switch-mode .matrix-thumb');
@@ -671,22 +606,16 @@ function setAppMode(mode, save = true) {
   } else {
     window.YouTubeSection?.leave();
     if (cockpitGrid) cockpitGrid.style.display = 'flex';
-    if (sInput) sInput.placeholder = mode === 'movie' ? 'Buscar película...' : 'Invoca un anime...';
+    if (sInput) sInput.placeholder = 'Invoca un anime...';
     loadState(mode);
     syncCockpitPipelineVisibility(mode);
     const dInput = document.getElementById('cfg-dir');
     if (dInput) dInput.value = modeStates[mode].dir || '';
-
-    // Disparar hooks de módulos según el modo
-    if (mode === 'movie') {
-      window.CinemaModule?.onModeActivated();
-    } else {
-      window.CinemaModule?.onModeDeactivated();
-    }
   }
 
-  renderSitesDock(mode === 'youtube' ? 'anime' : mode);
+  renderSitesDock('anime');
   notifyAnimeView('all');
+  window.SettingsView?.follow();
   if (save) pyCall('toggle_mode', mode);
 }
 
@@ -717,6 +646,13 @@ function getContrastColor(rgbStr) {
 
 function applyDynamicPalette(c1, c2) {
   if (!c1 || !c2) return;
+  if (modeStates[currentMode]) {
+    modeStates[currentMode].accent1 = c1;
+    modeStates[currentMode].accent2 = c2;
+  }
+  // El color elegido en Ajustes solo tiñe la pantalla: el de la portada sigue guardado
+  const fixed = currentMode === 'anime' && window.SettingsModule?.fixedTone();
+  if (fixed) [c1, c2] = fixed;
   const textColor = getContrastColor(c1);
 
   let softGlow = c1;
@@ -733,10 +669,6 @@ function applyDynamicPalette(c1, c2) {
     el.style.setProperty('--color-btn-text', textColor);
   });
 
-  if (modeStates[currentMode]) {
-    modeStates[currentMode].accent1 = c1;
-    modeStates[currentMode].accent2 = c2;
-  }
   if (currentMode !== 'youtube') {
     saveCurrentState();
   }
@@ -758,22 +690,8 @@ function updatePoster(imgUrl, title, meta) {
   if (pTitle) pTitle.innerText = title;
   if (pTags) pTags.textContent = String(meta ?? '');
 
-  // Blindaje: la tarjeta de bienvenida central NO se oculta jamás salvo que haya carátula real
-  const launcherCenter = document.getElementById('tour-launcher-center');
   const posterInfo = document.getElementById('poster-info-bar');
-  if (hasRealImage) {
-    if (launcherCenter) {
-      launcherCenter.classList.add('is-hidden');
-      launcherCenter.style.display = 'none';
-    }
-    if (posterInfo) posterInfo.style.display = 'block';
-  } else {
-    if (launcherCenter) {
-      launcherCenter.classList.remove('is-hidden');
-      launcherCenter.style.display = 'flex';
-    }
-    if (posterInfo) posterInfo.style.display = 'none';
-  }
+  if (posterInfo) posterInfo.style.display = hasRealImage ? 'block' : 'none';
 
   modeStates[currentMode].title = title;
   modeStates[currentMode].tags = meta;
@@ -821,21 +739,6 @@ document.addEventListener('DOMContentLoaded', () => {
     el.addEventListener('mousedown', (e) => e.stopPropagation());
   });
 
-  // Enganche directo del botón de Ajustes
-  document.getElementById('win-settings')?.addEventListener('click', (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    if (window.SettingsModule?.openModal) {
-      window.SettingsModule.openModal();
-    } else {
-      const modal = document.getElementById('settings-modal-overlay');
-      if (modal) {
-        modal.classList.add('active');
-        modal.style.display = 'flex';
-      }
-    }
-  });
-
   renderSitesDock('anime');
 
   // Actualizador dinámico del conmutador superior según visibilidad y orden modular
@@ -847,7 +750,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
     const labels = {
       anime: 'ANIME',
-      movie: 'CINE',
       youtube: 'YOUTUBE'
     };
 
@@ -871,7 +773,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
     // Ajustar ancho del contenedor y del thumb
     const count = activeOrder.length;
-    const baseWidth = count === 3 ? 285 : (count === 2 ? 220 : 130);
+    const baseWidth = count === 2 ? 220 : 130;
     btnSwitch.style.width = `${baseWidth}px`;
 
     const newThumb = btnSwitch.querySelector('.matrix-thumb');
@@ -888,7 +790,7 @@ document.addEventListener('DOMContentLoaded', () => {
     btnSwitch.addEventListener('click', (e) => {
       const targetOpt = e.target.closest('.matrix-opt');
       const settings = window.SettingsModule?.getSettings();
-      const currentOrder = (settings?.sectionsOrder || ['anime', 'movie', 'youtube'])
+      const currentOrder = (settings?.sectionsOrder || ['anime', 'youtube'])
         .filter(k => settings?.sectionsVisibility?.[k] !== false);
 
       if (targetOpt && targetOpt.dataset.mode) {
@@ -924,7 +826,6 @@ document.addEventListener('DOMContentLoaded', () => {
       saveCurrentState();
     });
     cfgDirInput.addEventListener('input', () => {
-      if (window.__isTourDemoActive) return; // Evita saturar PyWebView durante las demos del tour
       modeStates[currentMode].dir = cfgDirInput.value;
       saveCurrentState();
     });
@@ -959,12 +860,7 @@ document.addEventListener('DOMContentLoaded', () => {
   if (typeof window.AnimeModule?.init === 'function') {
     window.AnimeModule.init();
   }
-  if (typeof window.CinemaModule?.init === 'function') {
-    window.CinemaModule.init();
-  }
-  if (typeof window.SettingsModule?.init === 'function') {
-    window.SettingsModule.init();
-  }
+  window.SettingsView.init();
 
   const btnClear = document.getElementById('btn-clear');
   if (btnClear) {
@@ -1135,10 +1031,6 @@ document.addEventListener('DOMContentLoaded', () => {
     // Sincronizar automáticamente el número de versión de Python en toda la UI
     if (config.app_version) {
       window.__aurionVersion = config.app_version;
-      const brandSub = document.querySelector('.settings-brand-sub');
-      const aboutVer = document.querySelector('.about-version-tag');
-      if (brandSub) brandSub.textContent = `Aurion v${config.app_version}`;
-      if (aboutVer) aboutVer.textContent = `Versión ${config.app_version}`;
     }
 
     if (config.anime) {
@@ -1154,19 +1046,6 @@ document.addEventListener('DOMContentLoaded', () => {
       if (config.anime.accent1 && config.anime.accent2) {
         modeStates.anime.accent1 = config.anime.accent1;
         modeStates.anime.accent2 = config.anime.accent2;
-      }
-    }
-
-    if (config.movie) {
-      Object.assign(modeStates.movie, config.movie);
-      modeStates.movie.threads = normalizeNumericChoice(config.movie.threads, [16, 8, 4], 16);
-      modeStates.movie.simul = normalizeNumericChoice(config.movie.simul, [8, 4, 1], 4);
-      if (config.movie.active_title) modeStates.movie.title = config.movie.active_title;
-      if (config.movie.active_tags) modeStates.movie.tags = config.movie.active_tags;
-      if (config.movie.active_bg) modeStates.movie.bg = config.movie.active_bg;
-      if (config.movie.accent1 && config.movie.accent2) {
-        modeStates.movie.accent1 = config.movie.accent1;
-        modeStates.movie.accent2 = config.movie.accent2;
       }
     }
 
@@ -1292,950 +1171,6 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // ========================================================
-  // GUÍA TURÍSTICO CINEMÁTICO POR BLOQUES
-  // ========================================================
-  let currentTourStep = 0;
-  let isTourOpenFromGuided = false;
-  let isTourStartedFromCenter = false;
-  let tourDemoIntervals = [];
-  let tourSnapshot = null;
-
-  let activeTourSteps = cinemaTourSteps;
-
-  const tourBackdrop = document.getElementById('tour-backdrop');
-  const tourCard = document.getElementById('tour-card');
-  const tourBadge = document.getElementById('tour-step-badge');
-  const tourTitle = document.getElementById('tour-card-title');
-  const tourDesc = document.getElementById('tour-card-desc');
-  const tourActions = document.getElementById('tour-card-actions');
-  const btnStartTour = document.getElementById('btn-start-tour');
-  const virtualCursor = document.getElementById('tour-virtual-cursor');
-
-  function stopAllTourDemos() {
-    tourDemoIntervals.forEach(i => {
-      clearInterval(i);
-      clearTimeout(i);
-    });
-    tourDemoIntervals = [];
-
-    window.__isTourDemoActive = false;
-    window.__isTourDemoSearching = false;
-
-    // Reactivar eventos de ratón en el botón maestro inmediatamente
-    const bMasterEl = document.getElementById('btn-master');
-    if (bMasterEl) bMasterEl.style.pointerEvents = 'auto';
-
-    // Limpieza de las descargas simuladas del tour
-    document.querySelectorAll('.pipeline-card[id^="tour-mock-task-"]').forEach(el => el.remove());
-    if (window.__tourMockRunning) {
-      window.__tourMockRunning = false;
-      renderFullQueue(currentMode);
-      const curQ = modeStates[currentMode]?.queue || [];
-      const hasRunning = curQ.some(t => t.status !== 'Completado' && t.status !== 'Cancelado' && t.status !== 'Error');
-      setMasterDownloadState(hasRunning);
-      syncCockpitPipelineVisibility(currentMode);
-    }
-
-    // Detener y resetear la inclinación Parallax del póster
-    const mainPoster = document.getElementById('main-poster');
-    if (mainPoster) {
-      mainPoster.style.transform = '';
-    }
-
-    // Limpiar inmediatamente TODAS las clases de atenuación para que no bloqueen los eventos del siguiente paso
-    document.querySelectorAll('.tour-sub-dimmed, .tour-blurred-zone, .tour-highlighted-element, .tour-demo-anim, .tour-toggle-demo-1, .tour-toggle-demo-2, .tour-stepper-demo').forEach(el => {
-      el.classList.remove('tour-sub-dimmed', 'tour-blurred-zone', 'tour-highlighted-element', 'tour-demo-anim', 'tour-toggle-demo-1', 'tour-toggle-demo-2', 'tour-stepper-demo');
-    });
-
-    const sInput = document.getElementById('search-input');
-    if (sInput) {
-      sInput.readOnly = false;
-    }
-    const suggestions = document.getElementById('search-suggestions');
-    if (suggestions) {
-      suggestions.classList.remove('active');
-      suggestions.innerHTML = '';
-    }
-
-    const splitCluster = document.getElementById('split-cluster-master');
-    if (splitCluster) {
-      splitCluster.classList.remove('is-split');
-      const mTxt = document.getElementById('mag-txt');
-      if (mTxt) mTxt.innerText = 'INICIAR EXTRACCIÓN';
-    }
-
-    const sitesDock = document.getElementById('sites-dock');
-    if (sitesDock) {
-      sitesDock.classList.remove('is-open');
-      const trigger = document.querySelector('.sites-trigger');
-      if (trigger) trigger.textContent = 'SITIOS ▶';
-    }
-
-    const switchThumb = document.querySelector('#btn-switch-mode .matrix-thumb');
-    const switchOpts = document.querySelectorAll('#btn-switch-mode .matrix-opt');
-    if (switchThumb) switchThumb.style.transform = '';
-    switchOpts.forEach(opt => opt.classList.toggle('active', opt.id === `mode-${currentMode}`));
-
-    // Restaurar inmediatamente el valor real que el usuario tenía escrito
-    const cfgDir = document.getElementById('cfg-dir');
-    if (cfgDir) {
-      cfgDir.value = (tourSnapshot && tourSnapshot.dir !== undefined) ? tourSnapshot.dir : (modeStates.anime.dir || '');
-    }
-    const state = modeStates[currentMode];
-    if (state && !document.body.classList.contains('tour-running-active')) {
-      const cfgSave = document.getElementById('cfg-save-cover');
-      const cfgOpen = document.getElementById('cfg-open-folder');
-      if (cfgSave) cfgSave.checked = state.saveCover !== false;
-      if (cfgOpen) cfgOpen.checked = state.openFolder !== false;
-      setStepperValue('cfg-season', state.season || 1, 0);
-      applyChipsState(state);
-    }
-  }
-
-  function clearTourHighlights() {
-    stopAllTourDemos();
-    document.body.classList.remove('tour-running-active', 'tour-extension-locked');
-    document.querySelectorAll('.tour-highlighted-element, .tour-blurred-zone, .tour-sub-dimmed').forEach(el => {
-      el.classList.remove('tour-highlighted-element', 'tour-blurred-zone', 'tour-sub-dimmed');
-    });
-    if (tourBackdrop) {
-      tourBackdrop.classList.remove('active');
-      tourBackdrop.style.pointerEvents = 'none';
-    }
-    if (tourCard) {
-      tourCard.classList.remove('active');
-      tourCard.style.pointerEvents = 'none';
-    }
-  }
-
-  function applySelectiveBlur(activeEls) {
-    document.body.classList.add('tour-running-active');
-    const allPanels = document.querySelectorAll('.glass-box, .center-stage, .top-nav');
-
-    const firstTarget = activeEls[0];
-    const settingsArea = document.querySelector('.settings-area');
-    const isTargetInsideSettings = settingsArea && firstTarget && settingsArea.contains(firstTarget);
-    const isWorkspaceCenter = currentTourStep === 10;
-
-    if (firstTarget && tourBackdrop) {
-      const rect = firstTarget.getBoundingClientRect();
-      let centerX = rect.left + rect.width / 2;
-      let centerY = rect.top + rect.height / 2;
-      let dynamicRadius = Math.max(380, Math.max(rect.width, rect.height) * 0.78);
-
-      const stepObj = activeTourSteps[currentTourStep];
-      if (stepObj && stepObj.id === 'pipeline') {
-        // Spotlight enfocado en la columna izquierda de la pipeline abierta
-        centerX = rect.left + rect.width / 2;
-        centerY = rect.top + rect.height / 2;
-        dynamicRadius = Math.max(360, Math.max(rect.width, rect.height) * 0.65);
-      } else if (currentTourStep === 9) {
-        // Paso 10: Spotlight amplio que cubre a la vez buscador y póster central
-        const centerStage = document.getElementById('center-stage');
-        if (centerStage && centerStage.offsetParent) {
-          const stageRect = centerStage.getBoundingClientRect();
-          centerX = stageRect.left + stageRect.width / 2;
-          centerY = stageRect.top + stageRect.height / 2;
-          dynamicRadius = Math.max(540, stageRect.height * 0.65);
-        }
-      } else if (currentTourStep === 10) {
-        // Paso 11: Foco en Consola de Extracción
-        centerX = rect.left + rect.width / 2;
-        centerY = rect.top + rect.height / 2;
-        dynamicRadius = Math.max(260, Math.max(rect.width, rect.height) * 0.75);
-      } else if (isTargetInsideSettings) {
-        dynamicRadius = Math.max(220, Math.max(rect.width, rect.height) * 0.75);
-      }
-
-      tourBackdrop.style.setProperty('--spot-x', `${centerX}px`);
-      tourBackdrop.style.setProperty('--spot-y', `${centerY}px`);
-      tourBackdrop.style.setProperty('--spot-r', `${dynamicRadius}px`);
-    }
-
-    allPanels.forEach(panel => {
-      let isInsideActive = false;
-      activeEls.forEach(target => {
-        if (panel === target || panel.contains(target) || target.contains(panel)) {
-          isInsideActive = true;
-        }
-      });
-      // Si el objetivo está dentro de la consola derecha, la caja padre no se desenfoca para poder ver el bloque nítido
-      if (isTargetInsideSettings && panel.contains(firstTarget)) {
-        panel.classList.remove('tour-blurred-zone');
-      } else if (!isInsideActive) {
-        panel.classList.add('tour-blurred-zone');
-      } else {
-        panel.classList.remove('tour-blurred-zone');
-      }
-    });
-
-    // Enfoque estricto en el bloque de Ingeniería Multimedia: desenfoca y atenúa todos los demás bloques
-    if (settingsArea) {
-      Array.from(settingsArea.children).forEach(child => {
-        const isChildActive = activeEls.some(t => child === t || child.contains(t));
-        if (isTargetInsideSettings) {
-          if (!isChildActive) {
-            child.classList.add('tour-sub-dimmed');
-            child.classList.remove('tour-highlighted-element');
-          } else {
-            child.classList.remove('tour-sub-dimmed');
-            child.classList.add('tour-highlighted-element');
-          }
-        } else {
-          child.classList.remove('tour-sub-dimmed');
-        }
-      });
-    }
-  }
-
-  function positionTourCard(targetEl, placement) {
-    if (!tourCard) return;
-    const cardWidth = Math.min(390, window.innerWidth * 0.9);
-    const cardHeight = 210;
-
-    let top = 100;
-    let left = 100;
-
-    if (placement === 'search-docked-left') {
-      top = Math.max(120, window.innerHeight / 2 - cardHeight / 2);
-      left = 40; // Se queda pegado a la izquierda, dejando el póster central 100% visible
-    } else if (placement === 'master-docked-left') {
-      // Ubica la ventana abajo del todo, alineada en vertical con el botón y a su izquierda
-      const magWrap = document.getElementById('mag-wrap');
-      if (magWrap) {
-        const magRect = magWrap.getBoundingClientRect();
-        top = Math.max(20, magRect.bottom - cardHeight);
-        left = Math.max(30, magRect.left - cardWidth - 28);
-      } else {
-        top = window.innerHeight - cardHeight - 30;
-        left = 40;
-      }
-    } else if (placement === 'bottom-docked') {
-      top = window.innerHeight - cardHeight - 24;
-      left = window.innerWidth / 2 - cardWidth / 2;
-    } else if (placement === 'left-docked') {
-      top = 160;
-      left = 40;
-    } else if (placement === 'center-modal') {
-      top = window.innerHeight / 2 - cardHeight / 2;
-      left = window.innerWidth / 2 - cardWidth / 2;
-    } else if (targetEl) {
-      const rect = targetEl.getBoundingClientRect();
-      if (placement === 'left-center') {
-        top = Math.max(80, rect.top + rect.height / 2 - cardHeight / 2);
-        left = Math.max(20, rect.left - cardWidth - 44);
-      } else if (placement === 'bottom-right') {
-        top = rect.bottom + 16;
-        left = Math.max(20, rect.right - cardWidth);
-      } else if (placement === 'bottom-left') {
-        top = rect.bottom + 16;
-        left = Math.max(20, rect.left);
-      } else if (placement === 'bottom-center') {
-        top = rect.bottom + 18;
-        left = rect.left + rect.width / 2 - cardWidth / 2;
-      } else {
-        top = rect.bottom + 16;
-        left = rect.left + rect.width / 2 - cardWidth / 2;
-      }
-    }
-
-    if (top + cardHeight > window.innerHeight - 20) {
-      top = Math.max(20, window.innerHeight - cardHeight - 30);
-    }
-    if (left < 20) left = 20;
-    if (left + cardWidth > window.innerWidth - 20) {
-      left = window.innerWidth - cardWidth - 20;
-    }
-
-    tourCard.style.top = `${top}px`;
-    tourCard.style.left = `${left}px`;
-  }
-
-  function startStepInteractiveDemo(stepId) {
-    // Anime ejecuta sus demos en su propia vista, sin tocar el estado real del usuario
-
-    if (stepId === 'modes') {
-      const switchThumb = document.querySelector('#btn-switch-mode .matrix-thumb');
-      const switchOpts = document.querySelectorAll('#btn-switch-mode .matrix-opt');
-      if (switchThumb) {
-        let modeIdx = 0;
-        const interval = setInterval(() => {
-          modeIdx = (modeIdx + 1) % 3;
-          switchThumb.style.setProperty('transform', `translateX(${modeIdx * 100}%)`, 'important');
-          switchOpts.forEach((opt, idx) => {
-            opt.classList.toggle('active', idx === modeIdx);
-          });
-        }, 900);
-        tourDemoIntervals.push(interval);
-      }
-    } else if (stepId === 'sites') {
-      const dock = document.getElementById('sites-dock');
-      const trigger = document.querySelector('.sites-trigger');
-      if (dock && trigger) {
-        let state = false;
-        const interval = setInterval(() => {
-          state = !state;
-          dock.classList.toggle('is-open', state);
-          trigger.textContent = state ? 'SITIOS ▼' : 'SITIOS ▶';
-        }, 1400);
-        tourDemoIntervals.push(interval);
-      }
-    } else if (stepId === 'dest_dir') {
-      const input = document.getElementById('cfg-dir');
-      const btnBrowse = document.getElementById('btn-browse-dir');
-      if (input) {
-        window.__isTourDemoActive = true;
-        const demoPath = 'D:\\Anime\\Aurion Downloads';
-        let charIdx = 0;
-        let isDeleting = false;
-        input.value = '';
-
-        const interval = setInterval(() => {
-          // El paso 4 corresponde al índice 3 de tourSteps
-          if (!input || currentTourStep !== 3) return;
-          if (!isDeleting) {
-            charIdx += 2;
-            input.value = demoPath.substring(0, Math.min(demoPath.length, charIdx));
-            if (charIdx >= demoPath.length + 6) isDeleting = true;
-          } else {
-            charIdx -= 2;
-            input.value = demoPath.substring(0, Math.max(0, charIdx));
-            if (charIdx <= 0) isDeleting = false;
-          }
-        }, 70);
-        tourDemoIntervals.push(interval);
-        btnBrowse?.classList.add('tour-demo-anim');
-      }
-    } else if (stepId === 'season_group') {
-      let count = 1;
-      let inc = true;
-      const toggle = document.getElementById('cfg-single-season');
-      const interval = setInterval(() => {
-        if (inc) {
-          count++;
-          if (count >= 4) inc = false;
-        } else {
-          count--;
-          if (count <= 1) inc = true;
-        }
-        setStepperValue('cfg-season', count, 0);
-        if (toggle && count === 1) {
-          toggle.checked = !toggle.checked;
-          document.body.classList.toggle('is-single-season', toggle.checked);
-        }
-      }, 650);
-      tourDemoIntervals.push(interval);
-    } else if (stepId === 'toggles_group') {
-      const i1 = setInterval(() => {
-        const c1 = document.getElementById('cfg-save-cover');
-        if (c1) c1.checked = !c1.checked;
-      }, 700);
-      const i2 = setInterval(() => {
-        const c2 = document.getElementById('cfg-open-folder');
-        if (c2) c2.checked = !c2.checked;
-      }, 950);
-      tourDemoIntervals.push(i1, i2);
-    } else if (stepId === 'container_fmt') {
-      const fmtGroup = document.querySelector('.chip-group[data-cfg="fmt"]');
-      const btnsFmt = fmtGroup?.querySelectorAll('.chip-btn');
-      let iFmt = 0;
-      const i1 = setInterval(() => {
-        if (btnsFmt && btnsFmt.length) {
-          iFmt = (iFmt + 1) % btnsFmt.length;
-          btnsFmt[iFmt].click();
-        }
-      }, 800);
-      tourDemoIntervals.push(i1);
-    } else if (stepId === 'threads_simul') {
-      const thrGroup = document.querySelector('.chip-group[data-cfg="threads"]');
-      const simGroup = document.querySelector('.chip-group[data-cfg="simul"]');
-      const btnsThr = thrGroup?.querySelectorAll('.chip-btn');
-      const btnsSim = simGroup?.querySelectorAll('.chip-btn');
-      let iThr = 0;
-      let iSim = 0;
-      const i1 = setInterval(() => {
-        if (btnsThr && btnsThr.length) {
-          iThr = (iThr + 1) % btnsThr.length;
-          btnsThr[iThr].click();
-        }
-      }, 850);
-      const i2 = setInterval(() => {
-        if (btnsSim && btnsSim.length) {
-          iSim = (iSim + 1) % btnsSim.length;
-          btnsSim[iSim].click();
-        }
-      }, 1150);
-      tourDemoIntervals.push(i1, i2);
-    } else if (stepId === 'workspace_center') {
-      window.__isTourDemoSearching = true;
-      const sInput = document.getElementById('search-input');
-      const suggestions = document.getElementById('search-suggestions');
-      const mainPoster = document.getElementById('main-poster');
-      const tourLauncher = document.getElementById('tour-launcher-center');
-      const posterInfo = document.getElementById('poster-info-bar');
-
-      if (sInput && mainPoster) {
-        sInput.readOnly = true;
-        sInput.value = '';
-        const isMovie = (currentMode === 'movie');
-        const demoQuery = isMovie ? 'Spider-Man: Brand New Day' : 'One Piece';
-        let charIdx = 0;
-
-        const typeInterval = setInterval(() => {
-          if (charIdx <= demoQuery.length) {
-            sInput.value = demoQuery.substring(0, charIdx);
-            charIdx++;
-          } else {
-            clearInterval(typeInterval);
-
-            (async () => {
-              let realList = await pyCall('search_media', currentMode, demoQuery);
-
-              if (!realList || realList.length === 0) {
-                if (isMovie) {
-                  realList = [
-                    {
-                      title: 'Spider-Man: Brand New Day',
-                      image: 'https://image.tmdb.org/t/p/w780/mKOBBv4n75j32P9H4h8Jk2eN7yq.jpg',
-                      meta: 'PELÍCULA • MARVEL • 2026',
-                      color: '#e50914'
-                    }
-                  ];
-                } else {
-                  realList = [
-                    {
-                      title: 'One Piece',
-                      image: 'https://s4.anilist.co/file/anilistcdn/media/anime/cover/large/nx21-t4mDgIxGQycS.jpg',
-                      meta: 'EN EMISIÓN • ★ 8.8',
-                      color: '#e45044'
-                    }
-                  ];
-                }
-              }
-
-              if (!suggestions) return;
-
-              suggestions.innerHTML = '';
-              realList.slice(0, 4).forEach((item, idx) => {
-                const div = document.createElement('div');
-                div.className = `sugg-item ${idx === 0 ? 'selected' : ''}`;
-                div.id = `tour-sugg-${idx}`;
-                const thumb = document.createElement('div');
-                thumb.className = 'sugg-thumb';
-                const imageUrl = safeAurionImageUrl(item.image);
-                if (imageUrl) thumb.style.backgroundImage = `url("${imageUrl}")`;
-                const info = document.createElement('div');
-                info.className = 'sugg-info';
-                const title = document.createElement('div');
-                title.className = 'sugg-title';
-                title.textContent = String(item.title || '');
-                const meta = document.createElement('div');
-                meta.className = 'sugg-meta';
-                meta.textContent = String(item.meta || '');
-                info.append(title, meta);
-                div.append(thumb, info);
-                suggestions.appendChild(div);
-              });
-              suggestions.classList.add('active');
-
-              setTimeout(async () => {
-                const chosen = realList[0];
-                if (!chosen) return;
-
-                const firstSugg = document.getElementById('tour-sugg-0');
-                if (firstSugg) {
-                  firstSugg.style.background = 'rgba(255, 255, 255, 0.16)';
-                  firstSugg.style.transform = 'translateX(6px)';
-                }
-                if (typeof playSynth === 'function') playSynth('click');
-
-                setTimeout(async () => {
-                  suggestions.classList.remove('active');
-                  suggestions.innerHTML = '';
-                  sInput.value = chosen.title;
-
-                  if (tourLauncher) tourLauncher.style.display = 'none';
-                  if (posterInfo) posterInfo.style.display = 'block';
-
-                  // Desplegar la columna del pipeline con animación limpia al fijar el póster
-                  const cockpit = document.getElementById('cockpit-grid');
-                  if (cockpit) {
-                    cockpit.classList.remove('pipeline-idle');
-                    cockpit.classList.add('pipeline-active');
-                  }
-
-                  updatePoster(chosen.image, chosen.title, chosen.meta);
-                  setUnifiedTitle(chosen.title);
-
-                  if (chosen.image && window.pywebview && window.pywebview.api && window.pywebview.api.get_dominant_colors) {
-                    const pal = await pyCall('get_dominant_colors', chosen.image);
-                    if (pal && pal.accent1) {
-                      applyDynamicPalette(pal.accent1, pal.accent2 || '#ffaa00');
-                    } else {
-                      applyDynamicPalette(chosen.color || '#ff3366', '#ffaa00');
-                    }
-                  } else {
-                    applyDynamicPalette(chosen.color || '#ff3366', '#ffaa00');
-                  }
-
-                  let deg = 0;
-                  const parallaxInterval = setInterval(() => {
-                    deg = (deg + 2.4) % 360;
-                    const tiltX = Math.sin(deg * Math.PI / 180) * 7.5;
-                    const tiltY = Math.cos(deg * Math.PI / 180) * 7.5;
-                    mainPoster.style.transform = `rotateX(${tiltX}deg) rotateY(${tiltY}deg) scale(1.035)`;
-                  }, 30);
-                  tourDemoIntervals.push(parallaxInterval);
-                }, 500);
-              }, 700);
-            })();
-          }
-        }, 55);
-        tourDemoIntervals.push(typeInterval);
-      }
-    } else if (stepId === 'master_extraction') {
-      // En este paso solo mostramos la pulsación y división del botón maestro
-      const splitCluster = document.getElementById('split-cluster-master');
-      const mTxt = document.getElementById('mag-txt');
-      const bMaster = document.getElementById('btn-master');
-
-      if (splitCluster) splitCluster.classList.add('is-split');
-      if (mTxt) mTxt.innerText = 'DESCARGANDO...';
-      if (bMaster) bMaster.style.pointerEvents = 'none';
-
-    } else if (stepId === 'pipeline') {
-      window.__tourMockRunning = true;
-
-      const splitCluster = document.getElementById('split-cluster-master');
-      const mTxt = document.getElementById('mag-txt');
-      const bMaster = document.getElementById('btn-master');
-
-      if (splitCluster) splitCluster.classList.add('is-split');
-      if (mTxt) mTxt.innerText = 'DESCARGANDO...';
-      if (bMaster) bMaster.style.pointerEvents = 'none';
-
-      const queueList = document.getElementById('queue-list');
-      const isMovie = (currentMode === 'movie');
-      const mockTasks = isMovie
-        ? [
-            { id: 'tour-mock-task-1', title: 'Spider-Man: Brand New Day (2026)', res: '1080p Web-DL', size: '4,28 GB', initialProg: 18, speed: '24.6 MB/s' }
-          ]
-        : [
-            { id: 'tour-mock-task-1', title: 'One Piece - Ep 1080', res: '1080p', size: '1,42 GB', initialProg: 12, speed: '14.2 MB/s' },
-            { id: 'tour-mock-task-2', title: 'One Piece - Ep 1081', res: '1080p', size: '1,38 GB', initialProg: 6, speed: '11.8 MB/s' },
-            { id: 'tour-mock-task-3', title: 'One Piece - Ep 1082', res: '1080p', size: '1,45 GB', initialProg: 0, speed: 'Conectando...' }
-          ];
-
-      if (queueList) {
-        queueList.innerHTML = '';
-        mockTasks.forEach((task, idx) => {
-          setTimeout(() => {
-            if (!window.__tourMockRunning || !queueList) return;
-            const card = document.createElement('div');
-            card.className = 'pipeline-card';
-            card.id = task.id;
-            card.style.animation = 'macSlideIn 0.35s cubic-bezier(0.16, 1, 0.3, 1)';
-            card.innerHTML = `
-              <div class="pipeline-card-top">
-                <span class="pipeline-card-title" title="${task.title}">${task.title}</span>
-                <button class="pipeline-card-btn-del" style="pointer-events:none;">✕</button>
-              </div>
-              <div class="pipeline-card-meta">
-                <div class="pipeline-tags-cluster">
-                  <span class="pipeline-card-size">${task.size}</span>
-                  <span class="pipeline-card-res">${task.res}</span>
-                </div>
-                <span class="pipeline-card-status" id="mock-status-${task.id}">${task.speed}</span>
-              </div>
-              <div class="pipeline-progress-track">
-                <div class="pipeline-progress-fill" id="mock-prog-${task.id}" style="width: ${task.initialProg}%;"></div>
-              </div>
-            `;
-            queueList.appendChild(card);
-            if (typeof playSynth === 'function') playSynth('click');
-          }, idx * 180);
-        });
-
-        const badgeEl = document.getElementById('val-total-size');
-        if (badgeEl) badgeEl.innerText = isMovie ? '4,28 GB' : '4,25 GB';
-
-        // Centrado exacto del spotlight tras renderizar las tarjetas
-        setTimeout(() => {
-          const firstTarget = document.querySelector('.glass-box:first-child');
-          if (firstTarget && tourBackdrop) {
-            const rect = firstTarget.getBoundingClientRect();
-            tourBackdrop.style.setProperty('--spot-x', `${rect.left + rect.width / 2}px`);
-            tourBackdrop.style.setProperty('--spot-y', `${rect.top + rect.height / 2}px`);
-            tourBackdrop.style.setProperty('--spot-r', `${Math.max(340, rect.height * 0.6)}px`);
-          }
-        }, 120);
-      }
-
-      let simTick = 0;
-      const progressLoop = setInterval(() => {
-        simTick += 1.8;
-        const p1 = (18 + simTick * 1.4) % 100;
-        const f1 = document.getElementById('mock-prog-tour-mock-task-1');
-        const s1 = document.getElementById('mock-status-tour-mock-task-1');
-
-        if (f1) f1.style.width = `${p1.toFixed(1)}%`;
-        if (s1) s1.innerText = p1 >= 98 ? 'Completando...' : (isMovie ? '26.4 MB/s' : '16.4 MB/s');
-
-        if (!isMovie) {
-          const p2 = (8 + simTick * 1.1) % 100;
-          const p3 = (simTick * 0.8) % 100;
-          const f2 = document.getElementById('mock-prog-tour-mock-task-2');
-          const f3 = document.getElementById('mock-prog-tour-mock-task-3');
-          const s2 = document.getElementById('mock-status-tour-mock-task-2');
-          const s3 = document.getElementById('mock-status-tour-mock-task-3');
-
-          if (f2) f2.style.width = `${p2.toFixed(1)}%`;
-          if (f3) f3.style.width = `${p3.toFixed(1)}%`;
-          if (s2) s2.innerText = p2 >= 98 ? 'Completando...' : '12.8 MB/s';
-          if (s3) s3.innerText = p3 >= 98 ? 'Completando...' : (p3 > 5 ? '8.9 MB/s' : 'Iniciando...');
-        }
-      }, 70);
-      tourDemoIntervals.push(progressLoop);
-    }
-  }
-
-  function renderTourStep(stepIdx) {
-    clearTourHighlights();
-    const step = activeTourSteps[stepIdx];
-    if (!step) {
-      endTour(true);
-      return;
-    }
-
-    currentTourStep = stepIdx;
-
-    // Mantener la pipeline visible desde que aparece la portada hasta el final del tour
-    const shouldShowPipeline = ['workspace_center', 'master_extraction', 'pipeline'].includes(step.id);
-    const cockpit = document.getElementById('cockpit-grid');
-    if (cockpit) {
-      cockpit.classList.toggle('pipeline-idle', !shouldShowPipeline);
-      cockpit.classList.toggle('pipeline-active', shouldShowPipeline);
-    }
-
-    if (tourBadge) tourBadge.textContent = `PASO ${stepIdx + 1} DE ${activeTourSteps.length}`;
-    if (tourTitle) tourTitle.textContent = step.title;
-    if (tourDesc) tourDesc.textContent = step.desc;
-
-    let targetEls = [];
-    try {
-      targetEls = document.querySelectorAll(step.target);
-      targetEls.forEach(el => el.classList.add('tour-highlighted-element'));
-      applySelectiveBlur(targetEls);
-    } catch (e) {
-      console.warn('[Tour] Fallo localizando objetivo:', e);
-    }
-
-    const firstTarget = targetEls[0] || document.body;
-    try {
-      positionTourCard(firstTarget, step.placement);
-    } catch (e) {
-      console.warn('[Tour] Fallo posicionando tarjeta:', e);
-    }
-
-    try {
-      startStepInteractiveDemo(step.id);
-    } catch (e) {
-      console.warn('[Tour] Fallo en demo interactiva:', e);
-    }
-
-    if (tourActions) {
-      tourActions.innerHTML = '';
-
-      const isExtConfigured = localStorage.getItem('aurion_extension_configured') === 'true';
-
-      if (step.isExtensionStep && !isExtConfigured) {
-        const btnConfigure = document.createElement('button');
-        btnConfigure.className = 'btn-tour-primary';
-        btnConfigure.textContent = 'Configurar extensión 🧩';
-        btnConfigure.addEventListener('click', () => {
-          isTourOpenFromGuided = true;
-          document.body.classList.add('tour-extension-locked');
-          tourCard?.classList.remove('active');
-          tourBackdrop?.classList.remove('active');
-          clearTourHighlights();
-          document.getElementById('btn-extension-helper')?.click();
-        });
-
-        const btnLater = document.createElement('button');
-        btnLater.className = 'btn-tour-secondary';
-        btnLater.textContent = 'Más tarde ➔';
-        btnLater.addEventListener('click', () => {
-          renderTourStep(stepIdx + 1);
-        });
-
-        tourActions.appendChild(btnLater);
-        tourActions.appendChild(btnConfigure);
-      } else {
-        if (stepIdx > 0) {
-          const btnPrev = document.createElement('button');
-          btnPrev.className = 'btn-tour-secondary';
-          btnPrev.textContent = 'Anterior';
-          btnPrev.addEventListener('click', () => {
-            stopAllTourDemos();
-            renderTourStep(stepIdx - 1);
-          });
-          tourActions.appendChild(btnPrev);
-        }
-
-        const btnNext = document.createElement('button');
-        btnNext.className = 'btn-tour-primary';
-        btnNext.style.pointerEvents = 'auto';
-        btnNext.style.cursor = 'pointer';
-        const isLastStep = (stepIdx >= activeTourSteps.length - 1);
-        btnNext.textContent = isLastStep ? '¡Finalizar Tour! 🎉' : 'Siguiente ➔';
-
-        btnNext.addEventListener('click', (e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          stopAllTourDemos();
-          if (stepIdx >= activeTourSteps.length - 1) {
-            endTour(true);
-          } else {
-            renderTourStep(stepIdx + 1);
-          }
-        });
-        tourActions.appendChild(btnNext);
-      }
-    }
-
-    if (tourBackdrop) {
-      tourBackdrop.classList.add('active');
-      tourBackdrop.style.pointerEvents = 'auto';
-    }
-    if (tourCard) {
-      tourCard.classList.add('active');
-      tourCard.style.pointerEvents = 'auto';
-      tourCard.style.zIndex = '9999999';
-    }
-  }
-
-  function startTour(fromCenter = false) {
-    isTourStartedFromCenter = fromCenter;
-
-    activeTourSteps = window.cinemaTourSteps || cinemaTourSteps; // Anime tiene su propio tutorial (anime_guide.js)
-
-    // Asegurar que si venimos de YouTube, la interfaz de Anime/Cine esté visible
-    if (currentMode === 'youtube') {
-      setAppMode('anime', false);
-    }
-    const cockpit = document.getElementById('cockpit-grid');
-    if (cockpit) cockpit.style.display = 'flex';
-    
-    const curState = modeStates[currentMode] || {};
-    const sInput = document.getElementById('search-input');
-    const pInput = document.getElementById('cfg-prefix');
-    const dInput = document.getElementById('cfg-dir');
-
-    // Captura snapshot exhaustivo de todo el estado antes de iniciar el tour
-    tourSnapshot = {
-      mode: currentMode,
-      query: sInput ? sInput.value : (curState.query || ''),
-      prefix: pInput ? pInput.value : (curState.prefix || ''),
-      title: curState.title || 'Esperando consulta...',
-      tags: curState.tags || 'SISTEMA LISTO',
-      bg: curState.bg || '',
-      accent1: curState.accent1 || '#ffd60a',
-      accent2: curState.accent2 || '#ffb703',
-      dir: dInput ? dInput.value : (curState.dir || ''),
-      season: curState.season || 1,
-      startEp: curState.startEp || 1,
-      singleSeason: !!curState.singleSeason,
-      saveCover: curState.saveCover !== false,
-      openFolder: curState.openFolder !== false,
-      fmt: curState.fmt || 'mkv',
-      threads: curState.threads || '16',
-      simul: curState.simul || '8'
-    };
-
-    expandCenterWorkspace();
-
-    const launcherCenter = document.getElementById('tour-launcher-center');
-    const hasRealCover = typeof tourSnapshot.bg === 'string' && tourSnapshot.bg !== '' && tourSnapshot.bg !== 'none' && tourSnapshot.title !== 'Esperando consulta...';
-
-    if (launcherCenter) {
-      launcherCenter.style.display = hasRealCover ? 'none' : 'flex';
-    }
-
-    const finishCard = document.getElementById('tour-finished-card');
-    if (finishCard) finishCard.style.display = 'none';
-
-    renderTourStep(0);
-  }
-
-  function endTour(isFinished = false) {
-    clearTourHighlights();
-    if (tourBackdrop) {
-      tourBackdrop.classList.remove('active');
-      tourBackdrop.style.pointerEvents = 'none';
-    }
-    if (tourCard) {
-      tourCard.classList.remove('active');
-      tourCard.style.pointerEvents = 'none';
-    }
-    document.body.classList.remove('tour-extension-locked');
-    isTourOpenFromGuided = false;
-
-    // Restauración fiel del 100% del estado previo al tour
-    if (tourSnapshot) {
-      const mode = tourSnapshot.mode || currentMode;
-      const state = modeStates[mode];
-
-      state.title = tourSnapshot.title;
-      state.tags = tourSnapshot.tags;
-      state.bg = tourSnapshot.bg;
-      state.dir = tourSnapshot.dir;
-      state.season = tourSnapshot.season;
-      state.startEp = tourSnapshot.startEp;
-      state.singleSeason = tourSnapshot.singleSeason;
-      state.saveCover = tourSnapshot.saveCover;
-      state.openFolder = tourSnapshot.openFolder;
-      state.fmt = tourSnapshot.fmt;
-      state.threads = tourSnapshot.threads;
-      state.simul = tourSnapshot.simul;
-      state.query = tourSnapshot.query;
-      state.prefix = tourSnapshot.prefix;
-      state.accent1 = tourSnapshot.accent1;
-      state.accent2 = tourSnapshot.accent2;
-
-      // Restaurar inputs de texto
-      const sInput = document.getElementById('search-input');
-      const pInput = document.getElementById('cfg-prefix');
-      const dInput = document.getElementById('cfg-dir');
-      if (sInput) {
-        sInput.value = tourSnapshot.query;
-        sInput.readOnly = false;
-      }
-      if (pInput) pInput.value = tourSnapshot.prefix;
-      if (dInput) dInput.value = tourSnapshot.dir;
-
-      // Restaurar posters y ambient layers
-      const mPoster = document.getElementById('main-poster');
-      const aL1 = document.getElementById('ambient-layer-1');
-      const aL2 = document.getElementById('ambient-layer-2');
-      const pTitle = document.getElementById('poster-title');
-      const pTags = document.getElementById('poster-tags');
-      const posterInfo = document.getElementById('poster-info-bar');
-      const launcherCenter = document.getElementById('tour-launcher-center');
-      const finishCard = document.getElementById('tour-finished-card');
-
-      if (mPoster) {
-        mPoster.style.backgroundImage = tourSnapshot.bg;
-        mPoster.style.transform = '';
-      }
-      if (aL1) aL1.style.backgroundImage = tourSnapshot.bg;
-      if (aL2) aL2.style.backgroundImage = tourSnapshot.bg;
-
-      const hasRealCover = typeof tourSnapshot.bg === 'string' && tourSnapshot.bg !== '' && tourSnapshot.bg !== 'none' && tourSnapshot.title !== 'Esperando consulta...';
-
-      if (hasRealCover) {
-        if (pTitle) pTitle.innerText = tourSnapshot.title;
-        if (pTags) pTags.innerHTML = tourSnapshot.tags;
-        if (posterInfo) posterInfo.style.display = 'block';
-        if (launcherCenter) {
-          launcherCenter.classList.add('is-hidden');
-          launcherCenter.style.display = 'none';
-        }
-      } else {
-        if (pTitle) pTitle.innerText = 'Esperando consulta...';
-        if (pTags) pTags.innerHTML = 'AURION READY';
-        if (posterInfo) posterInfo.style.display = 'none';
-        if (launcherCenter) {
-          launcherCenter.classList.remove('is-hidden');
-          launcherCenter.style.display = 'flex';
-        }
-      }
-
-      // Restaurar paleta cromática original
-      applyDynamicPalette(tourSnapshot.accent1, tourSnapshot.accent2);
-
-      // Restaurar steppers, toggles y chips en el panel derecho
-      setStepperValue('cfg-season', tourSnapshot.season, 0);
-      setStepperValue('cfg-start-ep', tourSnapshot.startEp, 0);
-      updateSingleSeasonState(tourSnapshot.season);
-
-      const cfgSingle = document.getElementById('cfg-single-season');
-      if (cfgSingle) {
-        cfgSingle.checked = tourSnapshot.singleSeason;
-        document.body.classList.toggle('is-single-season', tourSnapshot.singleSeason);
-      }
-      const cfgSave = document.getElementById('cfg-save-cover');
-      if (cfgSave) cfgSave.checked = tourSnapshot.saveCover;
-      const cfgOpen = document.getElementById('cfg-open-folder');
-      if (cfgOpen) cfgOpen.checked = tourSnapshot.openFolder;
-
-      applyChipsState(state);
-
-      // Si el usuario ya tenía carátula activa antes del tour, se restaura directamente sin mostrar "Eres un pro"
-      if (hasRealCover) {
-        if (finishCard) finishCard.style.display = 'none';
-        if (launcherCenter) launcherCenter.style.display = 'none';
-        if (posterInfo) posterInfo.style.display = 'block';
-      } else if (isFinished && isTourStartedFromCenter) {
-        // Solo para usuarios novatos sin anime previo iniciado desde el botón central
-        if (launcherCenter) launcherCenter.style.display = 'none';
-        if (finishCard) {
-          finishCard.style.display = 'flex';
-
-          // Inyectar botón de Ir al Tour de YouTube si no existe ya
-          let btnGoYt = document.getElementById('btn-tour-finish-go-youtube');
-          if (!btnGoYt) {
-            btnGoYt = document.createElement('button');
-            btnGoYt.id = 'btn-tour-finish-go-youtube';
-            btnGoYt.className = 'btn-god';
-            btnGoYt.style.cssText = 'margin-top: 10px; width: 100%; background: #ff0055; border: none; font-size: 13px; font-weight: 800; color: #fff; cursor: pointer; padding: 12px; border-radius: 8px; box-shadow: 0 4px 18px rgba(255, 0, 85, 0.35);';
-            btnGoYt.innerHTML = '<span>Ver Tour de YouTube ➔</span>';
-            
-            btnGoYt.addEventListener('click', () => {
-              if (typeof playSynth === 'function') playSynth('chord');
-              finishCard.style.display = 'none';
-              setAppMode('youtube', true);
-              window.YouTubeGuide.start();
-            });
-
-            // Insertar justo antes del botón de cerrar o al final de la tarjeta
-            const closeBtn = document.getElementById('btn-tour-finish-close');
-            if (closeBtn && closeBtn.parentNode) {
-              closeBtn.parentNode.insertBefore(btnGoYt, closeBtn);
-            } else {
-              finishCard.appendChild(btnGoYt);
-            }
-          }
-        }
-      } else {
-        if (finishCard) finishCard.style.display = 'none';
-        if (launcherCenter) launcherCenter.style.display = 'flex';
-      }
-    }
-  }
-
-  // Listener para el botón de configurar extensión dentro de la tarjeta final
-  document.getElementById('btn-tour-finish-ext')?.addEventListener('click', () => {
-    isTourOpenFromGuided = true;
-    document.body.classList.add('tour-extension-locked');
-    document.getElementById('btn-extension-helper')?.click();
-  });
-
-  document.getElementById('btn-tour-finish-close')?.addEventListener('click', () => {
-    const finishCard = document.getElementById('tour-finished-card');
-    if (finishCard) finishCard.style.display = 'none';
-    const btnGoYt = document.getElementById('btn-tour-finish-go-youtube');
-    if (btnGoYt) btnGoYt.remove();
-    document.getElementById('tour-launcher-center')?.classList.remove('is-hidden');
-  });
-
-  btnStartTour?.addEventListener('click', () => {
-    if (typeof playSynth === 'function') playSynth('chord');
-    startTour(true); // Iniciado desde el centro (usuario nuevo)
-  });
-
-  document.getElementById('tour-btn-skip')?.addEventListener('click', () => endTour(false));
-
   const btnHelp = document.getElementById('win-help');
   btnHelp?.classList.add('pulse-attention');
 
@@ -2244,76 +1179,23 @@ document.addEventListener('DOMContentLoaded', () => {
     btnHelp.classList.remove('pulse-attention');
     if (currentMode === 'youtube') {
       window.YouTubeGuide.start();
-    } else if (currentMode === 'anime') {
-      window.AnimeGuide.start();
     } else {
-      clearTourHighlights();
-      startTour(false);
-    }
-  });
-
-  document.addEventListener('click', (e) => {
-    if (e.target.closest('#poster-help-trigger')) {
-      btnHelp?.click();
+      window.AnimeGuide.start();
     }
   });
 
   window.addEventListener('keydown', (e) => {
-    // Atajos de teclado en el Tour Guiado (Anime y YouTube)
-    const isTourActive = document.body.classList.contains('tour-running-active');
-    if (isTourActive) {
-      const tourCard = document.getElementById('tour-card');
-      const isCardVisible = tourCard && tourCard.classList.contains('active');
-
-      if (isCardVisible) {
-        // ENTER -> Siguiente paso o Finalizar
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          e.stopPropagation();
-          const btnPrimary = tourCard.querySelector('.btn-tour-primary');
-          if (btnPrimary) {
-            btnPrimary.click();
-            return;
-          }
-        }
-        // DELETE / BACKSPACE -> Paso anterior
-        if (e.key === 'Delete' || e.key === 'Backspace') {
-          e.preventDefault();
-          e.stopPropagation();
-          const btnSecondary = tourCard.querySelector('.btn-tour-secondary');
-          if (btnSecondary && btnSecondary.textContent.includes('Anterior')) {
-            btnSecondary.click();
-            return;
-          }
-        }
-        // ESC -> Saltar tour
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          e.stopPropagation();
-          document.getElementById('tour-btn-skip')?.click();
-          return;
-        }
-      }
-    }
-
-    // Si el asistente de extensión está abierto en modo guiado, BLOQUEAR TAB y ESPACIO por completo
-    if (document.body.classList.contains('tour-extension-locked')) {
-      if (e.key === 'Tab' || e.code === 'Space' || e.key === ' ') {
-        e.preventDefault();
-        e.stopPropagation();
-        return;
-      }
-    }
-
-    const isSettingsOpen = document.getElementById('settings-modal-overlay')?.classList.contains('active');
-    if (isSettingsOpen && e.key === 'Escape') {
-      e.preventDefault();
-      window.SettingsModule?.closeModal();
-      return;
-    }
-
     const isModalOpen = document.getElementById('match-modal-backdrop')?.classList.contains('active');
     if (isModalOpen) return;
+
+    // Con los ajustes abiertos, el teclado es suyo
+    if (window.SettingsView.isOpen()) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        window.SettingsView.close();
+      }
+      return;
+    }
 
     // Con el foco puesto por teclado dentro de Anime, TAB y ESPACIO actúan sobre ese control
     if (currentMode === 'anime' && window.AnimeView?.ownsKey?.(e)) return;
@@ -2326,7 +1208,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
 
       const settings = window.SettingsModule?.getSettings();
-      const currentOrder = (settings?.sectionsOrder || ['anime', 'movie', 'youtube'])
+      const currentOrder = (settings?.sectionsOrder || ['anime', 'youtube'])
         .filter(k => settings?.sectionsVisibility?.[k] !== false);
 
       if (currentOrder.length <= 1) return; // Si solo hay 1 sección, TAB no hace nada
@@ -2351,7 +1233,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
 window.updateDownloadProgress = function(taskId, progress, speed, status) {
-  ['anime', 'movie'].forEach(m => {
+  ['anime'].forEach(m => {
     const t = modeStates[m].queue.find(x => x.id === taskId);
     if (t) {
       t.progress = progress;
@@ -2398,7 +1280,7 @@ window.updateDownloadProgress = function(taskId, progress, speed, status) {
 
 // `isFinal`: datos medidos en el archivo descargado; si no dice la calidad, la anunciada ya no vale.
 window.updateTaskMetadata = function(taskId, bytes, resolution, isFinal = false) {
-  ['anime', 'movie'].forEach(m => {
+  ['anime'].forEach(m => {
     const t = modeStates[m].queue.find(x => x.id === taskId);
     if (t) {
       // 1. Conservar siempre la resolución previa si la nueva viene vacía o en Auto/N/D
@@ -2436,7 +1318,7 @@ window.updateTaskMetadata = function(taskId, bytes, resolution, isFinal = false)
 window.updateRealSizeOnly = function(taskId, totalBytes) {
   if (!totalBytes || totalBytes <= 0) return;
 
-  ['anime', 'movie'].forEach(m => {
+  ['anime'].forEach(m => {
     const t = modeStates[m].queue.find(x => x.id === taskId);
     if (t && (!t.bytes || t.bytes <= 0)) {
       t.bytes = totalBytes;
@@ -2454,13 +1336,6 @@ window.updateRealSizeOnly = function(taskId, totalBytes) {
   window.ExtensionSetup.init();
   window.AnimeGuide.init();
   window.AurionUpdates.init();
-  window.addEventListener('extension-setup-closed', () => {
-    document.body.classList.remove('tour-extension-locked');
-    if (!isTourOpenFromGuided) return;
-    isTourOpenFromGuided = false;
-    renderTourStep(1);
-  });
-
   // Inicializar módulo de YouTube una vez que el DOM está completamente listo
   if (typeof window.initYoutubeModule === 'function') {
     window.initYoutubeModule();
@@ -2543,7 +1418,7 @@ window.updateRealSizeOnly = function(taskId, totalBytes) {
     const isEngineBusy = await window.pyCall('get_engine_running_state');
     const mode = window.currentMode || 'anime';
 
-    if (mode === 'anime' || mode === 'movie') {
+    if (mode === 'anime') {
       const state = window.modeStates?.[mode];
       const hasActiveTask = isEngineBusy && state?.queue?.some(t =>
         t.status && (t.status.includes('Descargando') || t.status.includes('Iniciando') || t.status.includes('Procesando'))

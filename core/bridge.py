@@ -39,7 +39,8 @@ from .anime_discover import AnimeDiscover
 from .youtube_catalog import YouTubeError, list_id_from, video_id_from
 from .window_frame import Companion, WindowMover, apply_zoom, drag_path_out, follow_mouse_resize, save_memory
 
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.1.0"
+SECTIONS = ("anime", "youtube")
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _LEGACY_CONFIG_FILE = os.path.join(_PROJECT_ROOT, "config.json")
 CONFIG_FILE = get_app_data_file("config.json", legacy_path=_LEGACY_CONFIG_FILE)
@@ -415,22 +416,6 @@ class AurionBridge:
                 "accent1": "#ffd60a",
                 "accent2": "#ffb703"
             },
-            "movie": {
-                "dir": "",
-                "season": 1,
-                "start_ep": 1,
-                "save_cover": True,
-                "open_folder": True,
-                "res": "max",
-                "fmt": "mkv",
-                "threads": "16",
-                "simul": "4",
-                "active_title": "",
-                "active_tags": "",
-                "active_bg": "",
-                "accent1": "#bf5af2",
-                "accent2": "#5e5ce6"
-            },
             "youtube": {
                 "dir": "",
                 "format": "video",
@@ -444,14 +429,11 @@ class AurionBridge:
                 "notify_sound": True,
                 "accent_theme": "dynamic",
                 "glow_intensity": "normal",
-                "spinning_cover": False,
-                "spin_speed": "normal",
                 "speed_limit": "0",
                 "file_conflict": "rename",
                 "aria_connections": "16",
-                "finish_action": "open_folder",
-                "sections_order": ["anime", "movie", "youtube"],
-                "sections_visibility": {"anime": True, "movie": False, "youtube": True}
+                "sections_order": list(SECTIONS),
+                "sections_visibility": dict.fromkeys(SECTIONS, True)
             }
         }
 
@@ -466,7 +448,7 @@ class AurionBridge:
                             default_config[k].update(v)
                         else:
                             default_config[k] = v
-                    self._park_cinema(default_config, data.get("app_version"))
+                    self._tidy_config(default_config)
                     # Quien viene de una versión sin novedades tiene por ver todo lo posterior a ella
                     default_config.setdefault("news_seen", data.get("app_version") or APP_VERSION)
                     default_config["app_version"] = APP_VERSION
@@ -477,20 +459,29 @@ class AurionBridge:
         return default_config
 
     @staticmethod
-    def _park_cinema(config, previous_version):
-        """Cine se aparta en la 2.0. Solo al llegar de una versión anterior: después manda Ajustes."""
-        major = re.match(r"\d+", str(previous_version or ""))
-        if major and int(major.group()) >= 2:
-            return
-        settings = config["settings"] if isinstance(config.get("settings"), dict) else config.setdefault("settings", {})
-        shown = settings.get("sections_visibility")
-        settings["sections_visibility"] = {
-            "anime": True, "youtube": True, **(shown if isinstance(shown, dict) else {}), "movie": False
-        }
-        if not any(settings["sections_visibility"].values()):
-            settings["sections_visibility"]["anime"] = True
-        if config.get("active_mode") == "movie":
-            config["active_mode"] = "anime"
+    def _tidy_config(config):
+        """Deja solo las secciones que existen y traduce los ajustes retirados."""
+        if not isinstance(config.get("settings"), dict):
+            config["settings"] = {}
+        settings = config["settings"]
+        order, shown = settings.get("sections_order"), settings.get("sections_visibility")
+        order = [name for name in order if name in SECTIONS] if isinstance(order, list) else []
+        settings["sections_order"] = list(dict.fromkeys([*order, *SECTIONS]))
+        shown = shown if isinstance(shown, dict) else {}
+        visible = {name: shown.get(name, True) is not False for name in SECTIONS}
+        if not any(visible.values()):
+            visible["anime"] = True
+        settings["sections_visibility"] = visible
+        if not visible.get(config.get("active_mode")):
+            config["active_mode"] = next(name for name in settings["sections_order"] if visible[name])
+
+        # «No hacer nada al terminar» mandaba sobre las dos secciones; ahora cada una tiene lo suyo
+        if settings.pop("finish_action", None) == "none":
+            for name in SECTIONS:
+                if isinstance(config.get(name), dict):
+                    config[name]["open_folder"] = False
+        for retired in ("spinning_cover", "spin_speed"):
+            settings.pop(retired, None)
 
     def save_config(self, new_data):
         """Fusiona y guarda la configuración sin escrituras concurrentes ni JSON parcial."""
@@ -615,8 +606,19 @@ class AurionBridge:
         """Comprueba si aria2c y ffmpeg están disponibles a través del motor."""
         return {
             "aria2": bool(self.downloader and self.downloader.has_aria2),
-            "ffmpeg": bool(self.downloader and self.downloader.has_ffmpeg)
+            "ffmpeg": bool(self.downloader and self.downloader.has_ffmpeg),
+            "receiver": self._httpd is not None
         }
+
+    def open_section_folder(self, section):
+        """Abre en Windows la carpeta donde guarda una sección."""
+        if section not in SECTIONS or not isinstance(self.config.get(section), dict):
+            return False
+        folder = str(self.config[section].get("dir") or "").strip()
+        if not folder or not os.path.isdir(folder):
+            return False
+        subprocess.Popen(["explorer", os.path.normpath(folder)])
+        return True
 
     def _read_limited_response(self, response, max_bytes=4 * 1024 * 1024):
         """Read a bounded response and reject redirects to non-public URL targets."""
@@ -762,7 +764,7 @@ class AurionBridge:
             return None
 
     def search_media(self, mode, query):
-        if mode not in {"anime", "movie"} or not isinstance(query, str):
+        if mode != "anime" or not isinstance(query, str):
             return []
         query = query.strip()
         if len(query) < 2 or len(query) > 200:
@@ -776,116 +778,75 @@ class AurionBridge:
         headers = {'User-Agent': 'Mozilla/5.0'}
         ctx = ssl.create_default_context()
 
-        if mode == 'anime':
-            graphql_query = """
-            query ($search: String) {
-              Page (page: 1, perPage: 8) {
-                media (search: $search, type: ANIME, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
-                  id
-                  title { romaji english native }
-                  synonyms
-                  coverImage { extraLarge large color }
-                  bannerImage
-                  status
-                  averageScore
-                  seasonYear
-                }
-              }
+        graphql_query = """
+        query ($search: String) {
+          Page (page: 1, perPage: 8) {
+            media (search: $search, type: ANIME, sort: [SEARCH_MATCH, POPULARITY_DESC]) {
+              id
+              title { romaji english native }
+              synonyms
+              coverImage { extraLarge large color }
+              bannerImage
+              status
+              averageScore
+              seasonYear
             }
-            """
+          }
+        }
+        """
 
-            def _query_anilist(search_term):
-                if not search_term or len(search_term.strip()) < 2:
-                    return []
-                payload = json.dumps({'query': graphql_query, 'variables': {'search': search_term.strip()}}).encode('utf-8')
-                req_obj = urllib.request.Request(
-                    'https://graphql.anilist.co',
-                    data=payload,
-                    headers={'Content-Type': 'application/json', 'User-Agent': headers['User-Agent']}
-                )
-                try:
-                    with urllib.request.urlopen(req_obj, context=ctx, timeout=5) as resp:
-                        res = json.loads(self._read_limited_response(resp, max_bytes=2 * 1024 * 1024).decode("utf-8"))
-                        return res.get('data', {}).get('Page', {}).get('media', [])
-                except Exception:
-                    return []
-
-            items = _query_anilist(query)
-
-            if not items and "season" in query.lower():
-                alt_season_query = re.sub(r'season\s*(\d+)', r'\1', query, flags=re.IGNORECASE).strip()
-                items = _query_anilist(alt_season_query)
-
-            if not items:
-                words = query.split()
-                if len(words) > 2:
-                    items = _query_anilist(" ".join(words[:3]))
-
-            if not items and len(query.split()) >= 2:
-                items = _query_anilist(" ".join(query.split()[:2]))
-
-            results = []
-            for a in items:
-                status = 'TERMINADO' if a.get('status') == 'FINISHED' else ('EN EMISIÓN' if a.get('status') == 'RELEASING' else a.get('status'))
-                score = f"{a.get('averageScore', 0) / 10:.1f}" if a.get('averageScore') else 'N/A'
-                titles = a.get('title', {})
-                chosen_title = titles.get('romaji') or titles.get('english') or 'Desconocido'
-
-                cover_data = a.get('coverImage', {})
-                high_res_img = cover_data.get('extraLarge') or cover_data.get('large') or ''
-
-                synonyms_list = a.get('synonyms') or []
-                results.append({
-                    'id': a.get('id'),
-                    'title': chosen_title,
-                    'alt_title': titles.get('english') or '',
-                    'synonyms': synonyms_list[:5],
-                    'image': high_res_img,
-                    'color': cover_data.get('color'),
-                    'banner': a.get('bannerImage') or '',
-                    'meta': f"{status} • ★ {score}"
-                })
-            return results
-        else:
-            clean_query = query.lower().replace(' ', '_')
-            encoded_query = urllib.parse.quote(clean_query)
-            url = f"https://v3.sg.media-imdb.com/suggestion/x/{encoded_query}.json"
-            req = urllib.request.Request(url, headers=headers)
+        def _query_anilist(search_term):
+            if not search_term or len(search_term.strip()) < 2:
+                return []
+            payload = json.dumps({'query': graphql_query, 'variables': {'search': search_term.strip()}}).encode('utf-8')
+            req_obj = urllib.request.Request(
+                'https://graphql.anilist.co',
+                data=payload,
+                headers={'Content-Type': 'application/json', 'User-Agent': headers['User-Agent']}
+            )
             try:
-                with urllib.request.urlopen(req, context=ctx, timeout=6) as response:
-                    data = json.loads(self._read_limited_response(response, max_bytes=2 * 1024 * 1024).decode("utf-8"))
-                    items = data.get('d', [])
-                    results = []
-                    for entry in items:
-                        title = entry.get('l', '')
-                        if not title:
-                            continue
-                        qid = entry.get('qid', '').lower()
-                        stars = entry.get('s', '').lower()
-                        if 'anime' in stars or 'animation' in stars or qid in ['video game', 'music video']:
-                            continue
-                        if qid not in ['movie', 'tvmovie', 'tvseries', 'feature']:
-                            continue
-
-                        img_dict = entry.get('i') or {}
-                        raw_img = img_dict.get('imageUrl', '')
-                        if raw_img and 'media-amazon.com' in raw_img:
-                            high_res_img = re.sub(r'\._V1_.*?\.jpg$', '._V1_.jpg', raw_img)
-                        else:
-                            high_res_img = raw_img
-
-                        year = str(entry.get('y', 'CINE'))
-                        results.append({
-                            'title': title,
-                            'image': high_res_img,
-                            'color': None,
-                            'meta': f"{year} • PELÍCULA"
-                        })
-                        if len(results) >= 5:
-                            break
-                    return results
+                with urllib.request.urlopen(req_obj, context=ctx, timeout=5) as resp:
+                    res = json.loads(self._read_limited_response(resp, max_bytes=2 * 1024 * 1024).decode("utf-8"))
+                    return res.get('data', {}).get('Page', {}).get('media', [])
             except Exception:
                 return []
+
+        items = _query_anilist(query)
+
+        if not items and "season" in query.lower():
+            alt_season_query = re.sub(r'season\s*(\d+)', r'\1', query, flags=re.IGNORECASE).strip()
+            items = _query_anilist(alt_season_query)
+
+        if not items:
+            words = query.split()
+            if len(words) > 2:
+                items = _query_anilist(" ".join(words[:3]))
+
+        if not items and len(query.split()) >= 2:
+            items = _query_anilist(" ".join(query.split()[:2]))
+
+        results = []
+        for a in items:
+            status = 'TERMINADO' if a.get('status') == 'FINISHED' else ('EN EMISIÓN' if a.get('status') == 'RELEASING' else a.get('status'))
+            score = f"{a.get('averageScore', 0) / 10:.1f}" if a.get('averageScore') else 'N/A'
+            titles = a.get('title', {})
+            chosen_title = titles.get('romaji') or titles.get('english') or 'Desconocido'
+
+            cover_data = a.get('coverImage', {})
+            high_res_img = cover_data.get('extraLarge') or cover_data.get('large') or ''
+
+            synonyms_list = a.get('synonyms') or []
+            results.append({
+                'id': a.get('id'),
+                'title': chosen_title,
+                'alt_title': titles.get('english') or '',
+                'synonyms': synonyms_list[:5],
+                'image': high_res_img,
+                'color': cover_data.get('color'),
+                'banner': a.get('bannerImage') or '',
+                'meta': f"{status} • ★ {score}"
+            })
+        return results
 
     def minimize_window(self):
         if self._window:
@@ -997,7 +958,6 @@ class AurionBridge:
         config["speed_limit"] = str(user_settings.get("speed_limit", "0"))
         config["file_conflict"] = str(user_settings.get("file_conflict", "rename"))
         config["aria_connections"] = str(user_settings.get("aria_connections", "16"))
-        config["finish_action"] = str(user_settings.get("finish_action", "open_folder"))
         config["notify_sound"] = bool(user_settings.get("notify_sound", True))
 
         print(f"\n[BRIDGE] Iniciando lote de {len(tasks)} tarea(s) -> Destino: {dest_dir}")

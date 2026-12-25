@@ -1,5 +1,47 @@
 [
 {
+  "version": "2.1.0",
+  "date": "2026-12-25",
+  "title": "Los Ajustes, nuevos de arriba abajo.",
+  "items": [
+    {
+      "kind": "new",
+      "title": "Ajustes",
+      "text": "Cinco lomos a pantalla completa, con los colores de la serie o del vídeo que tengas puesto."
+    },
+    {
+      "kind": "new",
+      "title": "Tus discos",
+      "text": "Cuánto queda libre donde guardas Anime y YouTube, y un botón para abrir cada carpeta."
+    },
+    {
+      "kind": "better",
+      "title": "Límite de velocidad",
+      "text": "Arrastra la barra y te dice cuánto tardará como mínimo un archivo de 1 GB."
+    },
+    {
+      "kind": "better",
+      "title": "Tus secciones",
+      "text": "Arrastra Anime o YouTube para cambiar su orden, o esconde la que no uses."
+    },
+    {
+      "kind": "better",
+      "title": "Abrir la carpeta al terminar",
+      "text": "Ahora se elige por separado para Anime y para YouTube."
+    },
+    {
+      "kind": "fixed",
+      "title": "Color de Anime",
+      "text": "El color que elijas se queda, también al cambiar de serie."
+    },
+    {
+      "kind": "gone",
+      "title": "Cine",
+      "text": "La sección se retira por ahora. Lo que ya descargaste sigue en su carpeta."
+    }
+  ]
+},
+{
   "version": "2.0.0",
   "date": "2026-12-25",
   "title": "Anime y YouTube, nuevos de arriba abajo. Y Aurion se actualiza sola.",

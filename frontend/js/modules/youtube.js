@@ -17,7 +17,7 @@ window.YouTubeSection = (function () {
   const NAV = 66;
   const HOME = { h: 27, c: .2, l: .53 };
   const DEEP = { h: 27, c: .155, l: .4 };
-  const MODALS = '.modal-backdrop.active, .tour-modal-backdrop.active, .ext-modal-overlay.active, .history-modal-overlay.active';
+  const MODALS = '.modal-backdrop.active, body.settings-open, .ext-modal-overlay.active, .history-modal-overlay.active';
 
   let stage = null;
   let place = { view: 'home', tone: HOME };
@@ -359,7 +359,7 @@ window.YouTubeSection = (function () {
 
   return {
     init, enter, leave, ownsKey, aim, boxOf, isAt, tint, save, folder, chooseFolder, paintFolder, say, back,
-    openVideo, openList, openChannel, openResults,
+    openVideo, openList, openChannel, openResults, refreshFolder: measureDisk,
     stage: () => stage, scale: () => size.scale, view: () => place.view, key: () => place.key,
     tone: id => toneOf(Kit.art.small(id))
   };

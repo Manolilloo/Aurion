@@ -1,5 +1,5 @@
 /**
- * Aurion - Módulo Anime & Cine (Cabina Cockpit)
+ * Aurion - Módulo Anime
  * Maneja búsqueda de catálogo, selección de temporada, steppers y panel de ingeniería multimedia.
  */
 
@@ -133,11 +133,6 @@ window.AnimeModule = (function () {
 
     if (searchInput && suggestionsBox) {
       searchInput.addEventListener('input', () => {
-        if (window.__isTourDemoSearching) {
-          searchRequestId += 1;
-          clearTimeout(searchDebounceTimer);
-          return;
-        }
         clearTimeout(searchDebounceTimer);
         const requestId = ++searchRequestId;
         const query = searchInput.value.trim();
@@ -241,7 +236,7 @@ window.AnimeModule = (function () {
     }
   }
 
-  // 4. ELECCIÓN DE TÍTULO (compartida por el buscador de Cine y la vista de Anime)
+  // 4. ELECCIÓN DE TÍTULO 
   let selectionId = 0;
 
   async function selectMedia(item) {
@@ -280,8 +275,6 @@ window.AnimeModule = (function () {
     if (typeof window.applyDynamicPalette !== 'function') return;
     if (item.color) {
       window.applyDynamicPalette(item.color, '#8a2be2');
-    } else if (mode === 'movie') {
-      window.applyDynamicPalette('#ff3366', '#ffaa00');
     } else {
       window.applyDynamicPalette('#00ffaa', '#8a2be2');
     }

@@ -10,8 +10,8 @@ window.AurionUpdates = (function () {
   const COUNTDOWN = 25;        // segundos de aviso antes de reiniciar
   const TICK_MS = 250;
   const CURTAIN_MS = 1500;     // lo que se ve el telón antes de cerrar
-  const KINDS = [['new', 'Nuevo'], ['better', 'Mejorado'], ['fixed', 'Arreglado']];
-  const OPEN_PANELS = '.modal-backdrop.active, .ext-modal-overlay.active, .history-modal-overlay.active, .an-spread:not([hidden]), .an-saga:not([hidden]), .ap:not([hidden])';
+  const KINDS = [['new', 'Nuevo'], ['better', 'Mejorado'], ['fixed', 'Arreglado'], ['gone', 'Retirado']];
+  const OPEN_PANELS = 'body.settings-open, .modal-backdrop.active, .ext-modal-overlay.active, .history-modal-overlay.active, .an-spread:not([hidden]), .an-saga:not([hidden]), .ap:not([hidden])';
   const $ = id => document.getElementById(id);
   const isReduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -170,7 +170,6 @@ window.AurionUpdates = (function () {
     return queues.some(queue => queue.some(task => task.status !== 'Completado'))
       || !document.hasFocus()
       || !!document.querySelector(OPEN_PANELS)
-      || $('settings-modal-overlay')?.style.display === 'flex'
       || !!window.AnimeGuide?.isOn() || !!window.Companion?.isOn()
       || !$('up-edition').hidden
       || Date.now() - lastKey < 6000;

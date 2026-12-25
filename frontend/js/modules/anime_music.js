@@ -294,7 +294,7 @@ window.AnimeMusic = (function () {
   function onKey(event) {
     if (event.key.toLowerCase() !== 'm' || event.ctrlKey || event.altKey || event.metaKey || event.repeat) return;
     if (!isActive() || el.deck.hidden || event.target.closest?.('input:not([type="range"]), textarea, [contenteditable]')) return;
-    if (document.querySelector('.modal-backdrop.active, .tour-modal-backdrop.active, .ext-modal-overlay.active, .an-ask:not([hidden])')) return;
+    if (document.querySelector('.modal-backdrop.active, body.settings-open, .ext-modal-overlay.active, .an-ask:not([hidden])')) return;
     toggle();
   }
 
@@ -323,7 +323,7 @@ window.AnimeMusic = (function () {
     // Sin ondas (movimiento reducido) el avance se marca igualmente
     audio.addEventListener('timeupdate', () => { if (!frame && audio.duration && state === 'playing') setProgress(audio.currentTime / audio.duration); });
     document.addEventListener('keydown', onKey);
-    // Cine y YouTube tienen su propio sonido
+    // YouTube tiene su propio sonido
     new MutationObserver(() => { if (!isActive()) pause(); }).observe(document.body, { attributes: true, attributeFilter: ['class'] });
   }
 
