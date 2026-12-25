@@ -2,7 +2,7 @@
  * Aurion - Vista de Anime
  *
  * Pinta la sección a partir de `modeStates.anime` y delega cada acción en los controles
- * que ya existían en la cabina (Cine sigue usándola). Así la lógica de descargas, el
+ * que ya existían en la cabina (sigue ahí, sin pintarse). Así la lógica de descargas, el
  * guardado de config.json y los contratos con Python siguen en un único sitio.
  */
 window.AnimeView = (function () {
@@ -1425,7 +1425,7 @@ window.AnimeView = (function () {
 
   function onGlobalKey(event) {
     if (!isActive() || !['Escape', '/'].includes(event.key)) return;
-    if (document.querySelector('.modal-backdrop.active, .tour-modal-backdrop.active, .ext-modal-overlay.active')) return;
+    if (document.querySelector('.modal-backdrop.active, body.settings-open, .ext-modal-overlay.active')) return;
     if (event.key === '/') {
       if (!event.target.closest?.('input, textarea')) { event.preventDefault(); closePop(); closePages({ isInstant: true }); closeTome({ isInstant: true }); el.q.focus(); }
       return;

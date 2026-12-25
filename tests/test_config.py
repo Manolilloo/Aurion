@@ -47,20 +47,39 @@ class ConfigPersistenceTests(unittest.TestCase):
         with patch("core.bridge.CONFIG_FILE", self.config_path):
             return self.bridge.load_config()
 
-    def test_cinema_is_parked_for_new_and_updated_users(self):
-        with patch("core.bridge.CONFIG_FILE", self.config_path):
-            self.assertFalse(self.bridge.load_config()["settings"]["sections_visibility"]["movie"])
-        everything = {"anime": True, "movie": True, "youtube": True}
-        old = self._load({"app_version": "1.1.9", "active_mode": "movie", "settings": {"sections_visibility": everything}})
-        self.assertEqual(old["settings"]["sections_visibility"], {"anime": True, "movie": False, "youtube": True})
-        self.assertEqual(old["active_mode"], "anime")
-        only_cinema = {"anime": False, "movie": True, "youtube": False}
-        old = self._load({"app_version": "1.1.9", "settings": {"sections_visibility": only_cinema}})
-        self.assertTrue(old["settings"]["sections_visibility"]["anime"])
+    def test_retired_section_disappears_from_old_settings(self):
+        both = {"anime": True, "youtube": True}
+        old = self._load({"active_mode": "movie", "movie": {"dir": "D:/Cine"}, "settings": {
+            "sections_order": ["movie", "youtube", "anime"],
+            "sections_visibility": {"anime": True, "movie": True, "youtube": True},
+        }})
+        self.assertEqual(old["settings"]["sections_visibility"], both)
+        self.assertEqual(old["settings"]["sections_order"], ["youtube", "anime"])
+        self.assertEqual(old["active_mode"], "youtube")
+        self.assertEqual(old["movie"], {"dir": "D:/Cine"})  # su carpeta no se pierde
 
-    def test_cinema_stays_if_turned_on_after_the_update(self):
-        kept = self._load({"app_version": "2.0.0", "settings": {"sections_visibility": {"anime": True, "movie": True, "youtube": True}}})
-        self.assertTrue(kept["settings"]["sections_visibility"]["movie"])
+    def test_there_is_always_a_visible_section(self):
+        old = self._load({"active_mode": "youtube", "settings": {
+            "sections_order": "roto", "sections_visibility": {"anime": False, "movie": True, "youtube": False},
+        }})
+        self.assertEqual(old["settings"]["sections_visibility"], {"anime": True, "youtube": False})
+        self.assertEqual(old["settings"]["sections_order"], ["anime", "youtube"])
+        self.assertEqual(old["active_mode"], "anime")
+
+    def test_doing_nothing_when_finished_is_kept_for_both_sections(self):
+        old = self._load({"settings": {"finish_action": "none", "spinning_cover": True, "spin_speed": "fast"}})
+        self.assertFalse(old["anime"]["open_folder"])
+        self.assertFalse(old["youtube"]["open_folder"])
+        self.assertFalse({"finish_action", "spinning_cover", "spin_speed"} & set(old["settings"]))
+        self.assertTrue(self._load({"settings": {"finish_action": "open_folder"}})["anime"]["open_folder"])
+
+    def test_only_opens_folders_that_exist(self):
+        with patch("core.bridge.subprocess.Popen") as popen:
+            self.bridge.config = {"anime": {"dir": self.temp_dir.name}, "youtube": {"dir": self.temp_dir.name + "-no"}}
+            self.assertTrue(self.bridge.open_section_folder("anime"))
+            self.assertFalse(self.bridge.open_section_folder("youtube"))
+            self.assertFalse(self.bridge.open_section_folder("settings"))
+            self.assertEqual(popen.call_count, 1)
 
     def test_missing_default_anime_folder_is_not_a_problem(self):
         factory = os.path.join(self.temp_dir.name, "Aurion")

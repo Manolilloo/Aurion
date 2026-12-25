@@ -243,7 +243,7 @@ class AurionDownloader:
             check_dirs = set()
             try:
                 cfg = getattr(self.bridge, "config", {}) or {}
-                for mode in ("anime", "movie", "youtube"):
+                for mode in ("anime", "youtube"):
                     mode_cfg = cfg.get(mode, {})
                     directory = mode_cfg.get("dir") if isinstance(mode_cfg, dict) else None
                     if directory and os.path.isdir(directory):
@@ -761,7 +761,7 @@ class AurionDownloader:
         base_dir = (config.get("dir") or "").strip() or self._get_fallback_default_dir()
         base_dir = os.path.abspath(os.path.expanduser(base_dir))
         mode = config.get("active_mode", "anime")
-        if mode not in {"anime", "movie", "youtube"}:
+        if mode not in {"anime", "youtube"}:
             mode = "anime"
 
         raw_title = config.get("title") or ""
@@ -776,12 +776,6 @@ class AurionDownloader:
                 raw_folder = clean_title or "Video_YouTube"
             folder = sanitize_path_component(str(raw_folder), "Video_YouTube", 60)
             final_dir = os.path.join(base_dir, folder)
-
-        elif mode == "movie":
-            final_dir = os.path.join(
-                base_dir,
-                sanitize_path_component(clean_title, "Peliculas", 80)
-            ) if clean_title else base_dir
 
         else:
             try:
@@ -1036,9 +1030,8 @@ class AurionDownloader:
                 except Exception:
                     pass
 
-            finish_action = str(config.get("finish_action", "open_folder"))
             # Si no se ha guardado nada no hay carpeta que enseñar
-            should_open = succeeded and bool(config.get("open_folder", True)) and finish_action != "none"
+            should_open = succeeded and bool(config.get("open_folder", True))
             if should_open:
                 def _delayed_open(target_dest):
                     try:

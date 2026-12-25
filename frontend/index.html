@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="css/guide.css">
   <link rel="stylesheet" href="css/youtube.css">
   <link rel="stylesheet" href="css/updates.css">
+  <link rel="stylesheet" href="css/settings.css">
 </head>
 
 <body class="mode-anime">
@@ -46,7 +47,6 @@
         <div class="matrix-switch" id="btn-switch-mode" title="Cambiar modo (Atajo: TAB)">
           <div class="matrix-thumb"></div>
           <div class="matrix-opt active" id="mode-anime">ANIME</div>
-          <div class="matrix-opt" id="mode-movie">CINE</div>
           <div class="matrix-opt" id="mode-youtube">YOUTUBE</div>
         </div>
         <span class="hotkey-pill" title="Pulsa TAB para alternar modo">TAB</span>
@@ -83,7 +83,7 @@
       </button>
 
       <div class="window-controls-box">
-        <button class="win-btn win-settings-btn" id="win-settings" title="Ajustes de Aurion" aria-label="Ajustes de Aurion">
+        <button class="win-btn win-settings-btn" id="win-settings" title="Ajustes de Aurion" aria-label="Ajustes de Aurion" aria-expanded="false" aria-controls="settings">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"></circle>
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
@@ -417,7 +417,7 @@
     <div class="an-pop" id="an-pop" role="dialog" aria-label="Episodio" hidden></div>
   </main>
 
-  <!-- CABINA PRINCIPAL (visible en Cine; en Anime solo guarda el estado de los controles) -->
+  <!-- CABINA: no se ve, guarda el estado de los controles de Anime -->
   <div class="cockpit" id="cockpit-grid">
 
     <!-- COLUMNA 1: PIPELINE ACTIVO (IZQUIERDA) -->
@@ -457,35 +457,6 @@
 
         <div class="parallax-wrap" id="parallax-sensor">
           <div class="parallax-poster" id="main-poster">
-            <!-- Emblema central interactivo para nuevos usuarios -->
-            <div class="tour-launcher-center" id="tour-launcher-center">
-              <div class="tour-launcher-badge">PRIMEROS PASOS</div>
-              <h2 class="tour-launcher-title">DESCUBRE AURION</h2>
-              <p class="tour-launcher-sub">Aprende a exprimir las descargas y la interfaz en 1 minuto</p>
-              <button class="tour-launch-btn" id="btn-start-tour">
-                <span class="tour-btn-sparkle">✨</span>
-                <span>INICIAR TOUR GUIADO</span>
-                <span class="tour-btn-arrow">➔</span>
-              </button>
-            </div>
-
-            <!-- Tarjeta informal de fin de tour -->
-            <div class="tour-finished-card" id="tour-finished-card" style="display: none;">
-              <div class="tour-finished-badge">¡TOUR COMPLETADO! 🎉</div>
-              <h2 class="tour-finished-title">¡Ya eres todo un pro!</h2>
-              <p class="tour-finished-sub">
-                Para empezar a descargar, abre <b>SITIOS</b> arriba a la izquierda y elige tu anime o peli. Cuando estés en el reproductor, ¡la extensión se encargará de todo!
-              </p>
-              <div class="tour-finished-actions">
-                <button class="btn-tour-primary" id="btn-tour-finish-ext">
-                  <span>Instalar extensión 🧩</span>
-                </button>
-                <button class="btn-tour-secondary" id="btn-tour-finish-close">
-                  <span>¡A descargar! 🚀</span>
-                </button>
-              </div>
-            </div>
-
             <div class="poster-info" id="poster-info-bar" style="display: none;">
               <div class="poster-tags" id="poster-tags">AURION READY</div>
               <div class="poster-title" id="poster-title">Esperando consulta...</div>
@@ -744,11 +715,6 @@
 
       <div class="modal-manual-section" id="modal-manual-section">
         <div class="modal-manual-inner">
-          <div class="matrix-switch" id="modal-switch-container" style="margin: 0 auto 12px auto; width: 100%;">
-            <div class="matrix-thumb" id="modal-matrix-thumb"></div>
-            <div class="matrix-opt active" id="modal-mode-anime">ANIME</div>
-            <div class="matrix-opt" id="modal-mode-movie">CINE</div>
-          </div>
           <div class="search-container" style="margin-top: 10px; position: relative;">
             <input type="text" class="search-input" id="modal-search-input" placeholder="Escribe el nombre real..."
               autocomplete="off">
@@ -760,358 +726,158 @@
     </div>
   </div>
 
-  <!-- MODAL DE AJUSTES Y CONFIGURACIÓN -->
-  <div id="settings-modal-overlay" class="tour-modal-backdrop" style="display: none; z-index: 999999;">
-    <div class="settings-modal-card">
-      <div class="settings-sidebar">
-        <div class="settings-brand-header">
-          <div class="settings-icon-badge">⚙️</div>
+  <!-- AJUSTES: cinco lomos que se corren como puertas (css/settings.css + js/modules/settings_view.js) -->
+  <section class="st" id="settings" role="dialog" aria-label="Ajustes" hidden>
+    <article class="st-door" id="st-downloads" style="--i:0">
+      <button class="st-spine" id="st-tab-downloads" type="button" role="tab" aria-controls="st-page-downloads"><span>Descargas</span></button>
+      <div class="st-page" id="st-page-downloads" role="tabpanel" aria-labelledby="st-tab-downloads">
+        <div class="st-speed" id="st-speed-box">
+          <h3 id="st-speed-label">Velocidad máxima de cada descarga</h3>
+          <p class="st-big" aria-hidden="true"><b id="st-speed-number"></b> <span id="st-speed-unit"></span></p>
+          <div class="st-pipe">
+            <div class="st-pipe-fill"><i id="st-flow"></i></div>
+            <input id="st-speed" type="range" min="0" max="10" step="1" aria-labelledby="st-speed-label" aria-describedby="st-speed-note">
+            <span class="st-pipe-knob" aria-hidden="true"></span>
+          </div>
+          <div class="st-ticks" aria-hidden="true"><i>1</i><i>2</i><i>3</i><i>5</i><i>8</i><i>10</i><i>15</i><i>25</i><i>50</i><i>100</i><i>Sin límite</i></div>
+          <p class="st-note" id="st-speed-note"></p>
+        </div>
+        <div class="st-pair">
+          <fieldset class="st-block">
+            <legend>Conexiones por archivo</legend>
+            <div class="st-scene st-weave" aria-hidden="true">
+              <svg id="st-strands" viewBox="0 0 262 150" preserveAspectRatio="none"></svg>
+              <span class="st-file"></span>
+            </div>
+            <div class="st-seg">
+              <label><input type="radio" name="st-lines" value="4"><span>4</span></label>
+              <label><input type="radio" name="st-lines" value="8"><span>8</span></label>
+              <label><input type="radio" name="st-lines" value="16"><span>16</span></label>
+            </div>
+            <p class="st-note">Si una web admite menos, Aurion baja solo.</p>
+          </fieldset>
+          <fieldset class="st-block">
+            <legend>Si el archivo ya existe</legend>
+            <div class="st-scene st-files" aria-hidden="true">
+              <span class="st-file" id="st-file-old"><b>Episodio 1</b><i>El que tenías</i></span>
+              <span class="st-file is-new" id="st-file-new"><b id="st-file-name">Episodio 1</b><i>El nuevo</i></span>
+            </div>
+            <div class="st-seg">
+              <label><input type="radio" name="st-conflict" value="rename"><span>Los dos</span></label>
+              <label><input type="radio" name="st-conflict" value="skip"><span>Saltarlo</span></label>
+              <label><input type="radio" name="st-conflict" value="overwrite"><span>Reemplazar</span></label>
+            </div>
+          </fieldset>
+        </div>
+      </div>
+    </article>
+
+    <article class="st-door" id="st-folders" style="--i:1">
+      <button class="st-spine" id="st-tab-folders" type="button" role="tab" aria-controls="st-page-folders"><span>Carpetas</span></button>
+      <div class="st-page st-page-folders" id="st-page-folders" role="tabpanel" aria-labelledby="st-tab-folders">
+        <section class="st-folder is-anime" id="st-folder-anime">
+          <h3>Anime</h3>
+          <div class="st-disk" aria-hidden="true"></div>
+          <p class="st-room"><b class="st-disk-free"></b><span class="st-disk-text"></span></p>
+          <p class="st-path"></p>
+          <div class="st-actions"><button class="st-btn is-main st-change" type="button">Cambiar</button><button class="st-btn st-open" type="button">Abrir</button></div>
+          <label class="st-switch"><span>Abrirla al terminar</span><input type="checkbox"><i></i></label>
+        </section>
+        <section class="st-folder is-youtube" id="st-folder-youtube">
+          <h3>YouTube</h3>
+          <div class="st-disk" aria-hidden="true"></div>
+          <p class="st-room"><b class="st-disk-free"></b><span class="st-disk-text"></span></p>
+          <p class="st-path"></p>
+          <div class="st-actions"><button class="st-btn is-main st-change" type="button">Cambiar</button><button class="st-btn st-open" type="button">Abrir</button></div>
+          <label class="st-switch"><span>Abrirla al terminar</span><input type="checkbox"><i></i></label>
+        </section>
+      </div>
+    </article>
+
+    <article class="st-door" id="st-look" style="--i:2">
+      <button class="st-spine" id="st-tab-look" type="button" role="tab" aria-controls="st-page-look"><span>Aspecto</span></button>
+      <div class="st-page" id="st-page-look" role="tabpanel" aria-labelledby="st-tab-look">
+        <div class="st-order">
+          <header><h3>Tus secciones</h3><p class="st-note">Arrastra una para cambiar el orden de arriba.</p><button class="st-btn" id="st-swap" type="button">Intercambiar</button></header>
+          <div class="st-tiles" id="st-tiles">
+            <div class="st-tile is-anime" id="st-tile-anime"><b>Anime</b><label class="st-switch"><span class="st-tile-note"></span><input type="checkbox" aria-label="Mostrar Anime"><i></i></label></div>
+            <div class="st-tile is-youtube" id="st-tile-youtube"><b>YouTube</b><label class="st-switch"><span class="st-tile-note"></span><input type="checkbox" aria-label="Mostrar YouTube"><i></i></label></div>
+          </div>
+        </div>
+        <fieldset class="st-block">
+          <legend>Color de Anime</legend>
+          <div class="st-tones">
+            <label class="is-cover"><input type="radio" name="st-tone" value="dynamic"><i></i><span>El de la portada</span></label>
+            <label style="--tone:rgb(255 214 10)"><input type="radio" name="st-tone" value="gold"><i></i><span>Oro</span></label>
+            <label style="--tone:rgb(255 0 127)"><input type="radio" name="st-tone" value="neon"><i></i><span>Fucsia</span></label>
+            <label style="--tone:rgb(0 245 212)"><input type="radio" name="st-tone" value="cyan"><i></i><span>Turquesa</span></label>
+            <label style="--tone:rgb(191 90 242)"><input type="radio" name="st-tone" value="purple"><i></i><span>Violeta</span></label>
+          </div>
+        </fieldset>
+        <div class="st-pair is-wide">
+          <fieldset class="st-block">
+            <legend>Dibujo de fondo en Anime</legend>
+            <div class="st-glows">
+              <label style="--see:.37"><input type="radio" name="st-glow" value="subtle"><i></i><span>Suave</span></label>
+              <label style="--see:.74"><input type="radio" name="st-glow" value="normal"><i></i><span>Normal</span></label>
+              <label style="--see:.95"><input type="radio" name="st-glow" value="intense"><i></i><span>Intenso</span></label>
+            </div>
+          </fieldset>
+          <div class="st-block st-save">
+            <label class="st-switch"><b>Menos movimiento</b><input id="st-perf" type="checkbox"><i></i></label>
+            <p class="st-note">Quita animaciones y efectos. Viene bien en equipos lentos o mientras juegas.</p>
+          </div>
+        </div>
+      </div>
+    </article>
+
+    <article class="st-door" id="st-hear" style="--i:3">
+      <button class="st-spine" id="st-tab-hear" type="button" role="tab" aria-controls="st-page-hear"><span>Sonido</span></button>
+      <div class="st-page st-page-hear" id="st-page-hear" role="tabpanel" aria-labelledby="st-tab-hear">
+        <section class="st-sound" id="st-card-sound">
+          <button class="st-bars" id="st-hear-sound" type="button" aria-label="Escuchar los botones"></button>
+          <label class="st-switch"><b>Al usar Aurion</b><input id="st-sound" type="checkbox"><i></i></label>
+          <p class="st-note">Botones, páginas y cambios de sección. La música de los openings va aparte.</p>
+        </section>
+        <section class="st-sound" id="st-card-notify">
+          <button class="st-bars" id="st-hear-notify" type="button" aria-label="Escuchar el aviso de descarga terminada"></button>
+          <label class="st-switch"><b>Al terminar una descarga</b><input id="st-notify" type="checkbox"><i></i></label>
+          <p class="st-note">Cuatro notas cuando se acaba la cola, aunque lo demás esté en silencio.</p>
+        </section>
+      </div>
+    </article>
+
+    <article class="st-door" id="st-app" style="--i:4">
+      <button class="st-spine" id="st-tab-app" type="button" role="tab" aria-controls="st-page-app"><span>Aurion</span></button>
+      <div class="st-page" id="st-page-app" role="tabpanel" aria-labelledby="st-tab-app">
+        <div class="st-version">
+          <p class="st-big"><b id="st-version"></b></p>
           <div>
-            <span class="settings-brand-title">AJUSTES</span>
-            <span class="settings-brand-sub">Aurion v2.0.0</span>
+            <p class="st-note" id="up-status" role="status"></p>
+            <div class="st-actions"><button class="st-btn is-main" id="up-check" type="button">Buscar actualizaciones</button><button class="st-btn" id="up-news" type="button">Ver novedades</button></div>
+            <label class="st-switch"><span>Actualizar sola, con aviso</span><input id="st-auto" type="checkbox"><i></i></label>
           </div>
         </div>
-        <div class="settings-nav-list">
-          <button class="settings-tab-btn active" data-tab="general">
-            <span>🛠 General</span>
-          </button>
-          <button class="settings-tab-btn" data-tab="appearance">
-            <span>🎨 Apariencia</span>
-          </button>
-          <button class="settings-tab-btn" data-tab="engine">
-            <span>⚡ Motor & Red</span>
-          </button>
-          <button class="settings-tab-btn" data-tab="about">
-            <span>ℹ Acerca de</span>
-          </button>
+        <div class="st-engines">
+          <p id="st-aria"><b>aria2</b>Descarga<span></span></p>
+          <p id="st-ffmpeg"><b>FFmpeg</b>Une vídeo y audio<span></span></p>
+          <p id="st-receiver"><b>Receptor</b>Escucha a la extensión<span></span></p>
         </div>
+        <ul class="st-rows">
+          <li><p><b>Extensión del navegador</b><span id="st-extension-text"></span></p><button class="st-btn" id="st-extension" type="button">Poner o revisar</button></li>
+          <li><p><b>Restos de descargas</b><span>Archivos temporales que quedaron a medias</span></p><button class="st-btn" id="st-clean" type="button">Limpiar</button></li>
+          <li><p><b>Registro de descargas</b><span>Para ver por qué ha fallado una</span></p><button class="st-btn" id="st-log" type="button">Abrir</button></li>
+          <li><p><b>Datos de Aurion</b><span>Ajustes, historial y copias</span></p><button class="st-btn" id="st-config" type="button">Abrir carpeta</button></li>
+          <li>
+            <p><b>Volver a los ajustes de fábrica</b><span>Tus archivos descargados no se tocan</span></p>
+            <button class="st-btn" id="st-reset" type="button">Restablecer</button>
+            <span class="st-ask" id="st-reset-ask" hidden><button class="st-btn" id="st-reset-no" type="button">Cancelar</button><button class="st-btn is-main" id="st-reset-yes" type="button">Sí, restablecer</button></span>
+          </li>
+        </ul>
       </div>
-
-      <div class="settings-main-panel">
-        <div class="settings-header-bar">
-          <h3 id="settings-view-title">Configuración del Sistema</h3>
-          <button id="settings-modal-close" class="settings-close-x">✕</button>
-        </div>
-
-        <div class="settings-scroll-body">
-          <!-- TAB 1: GENERAL -->
-          <div id="tab-content-general" class="settings-tab-content active">
-            <div class="settings-row">
-              <div class="settings-row-text">
-                <strong>Efectos de Sonido</strong>
-                <span>Ruiditos suaves al tocar botones y cambiar de sección.</span>
-              </div>
-              <label class="switch">
-                <input type="checkbox" id="setting-chk-sound" checked>
-                <span class="slider"></span>
-              </label>
-            </div>
-
-            <div class="settings-row">
-              <div class="settings-row-text">
-                <strong>Modo Ahorro de Gráfica (Baja GPU)</strong>
-                <span>Apaga transparencias y desenfoques pesados para que el ordenador vuele.</span>
-              </div>
-              <label class="switch">
-                <input type="checkbox" id="setting-chk-perf">
-                <span class="slider"></span>
-              </label>
-            </div>
-
-            <div class="settings-row">
-              <div class="settings-row-text">
-                <strong>Buscar Nuevas Versiones al Entrar</strong>
-                <span>Revisa automáticamente si has sacado una actualización nueva al abrir Aurion.</span>
-              </div>
-              <label class="switch">
-                <input type="checkbox" id="setting-chk-updates" checked>
-                <span class="slider"></span>
-              </label>
-            </div>
-
-            <div class="settings-row">
-              <div class="settings-row-text">
-                <strong>Sonido de Finalización</strong>
-                <span>Emite una melodía suave cuando todos los archivos terminan de descargarse.</span>
-              </div>
-              <label class="switch">
-                <input type="checkbox" id="setting-chk-notify" checked>
-                <span class="slider"></span>
-              </label>
-            </div>
-
-            <div class="settings-row">
-              <div class="settings-row-text">
-                <strong>Limpiar Archivos Basura</strong>
-                <span>Borra cachos de descargas canceladas y temporales para ganar espacio libre.</span>
-              </div>
-              <button id="btn-clear-temp-cache" class="settings-action-btn">
-                <span class="btn-clean-ico">🧹</span>
-                <span id="txt-clean-temp">Limpiar Caché</span>
-              </button>
-            </div>
-
-            <div class="settings-row">
-              <div class="settings-row-text">
-                <strong>Configuración y Datos Locales</strong>
-                <span>Gestiona el archivo config.json o restaura los valores de fábrica de Aurion.</span>
-              </div>
-              <div style="display: flex; gap: 8px;">
-                <button id="btn-open-config-folder" class="settings-action-btn" style="background: rgba(255,255,255,0.06); border-color: rgba(255,255,255,0.15);">
-                  <span>📂 Abrir Carpeta</span>
-                </button>
-                <button id="btn-reset-factory" class="settings-action-btn" style="color: #f87171; border-color: rgba(248,113,113,0.3);">
-                  <span>🔄 Reset</span>
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <!-- TAB 2: APARIENCIA -->
-          <div id="tab-content-appearance" class="settings-tab-content">
-            <div class="settings-row">
-              <div class="settings-row-text">
-                <strong>Color de Acento</strong>
-                <span>Elige si los colores cambian con el póster o prefieres un tono fijo.</span>
-              </div>
-              <div class="ios-dropdown" id="dropdown-accent" data-val="dynamic">
-                <button type="button" class="ios-dropdown-trigger">
-                  <span class="ios-dropdown-label">🌈 Automático (Póster)</span>
-                  <span class="ios-dropdown-arrow">▾</span>
-                </button>
-                <div class="ios-dropdown-menu">
-                  <div class="ios-dropdown-item active" data-val="dynamic">🌈 Automático (Póster)</div>
-                  <div class="ios-dropdown-item" data-val="gold">⚡ Oro Eléctrico</div>
-                  <div class="ios-dropdown-item" data-val="neon">💖 Rosa Cyberpunk</div>
-                  <div class="ios-dropdown-item" data-val="cyan">💎 Cian Diamante</div>
-                  <div class="ios-dropdown-item" data-val="purple">🔮 Púrpura Neón</div>
-                </div>
-              </div>
-            </div>
-
-            <div class="settings-row">
-              <div class="settings-row-text">
-                <strong>Brillo Ambiental de Fondo</strong>
-                <span>Intensidad de las luces de color desenfocadas de la pantalla.</span>
-              </div>
-              <div class="ios-dropdown" id="dropdown-glow" data-val="normal">
-                <button type="button" class="ios-dropdown-trigger">
-                  <span class="ios-dropdown-label">✨ Normal (Equilibrado)</span>
-                  <span class="ios-dropdown-arrow">▾</span>
-                </button>
-                <div class="ios-dropdown-menu">
-                  <div class="ios-dropdown-item" data-val="subtle">🌙 Suave</div>
-                  <div class="ios-dropdown-item active" data-val="normal">✨ Normal (Equilibrado)</div>
-                  <div class="ios-dropdown-item" data-val="intense">🔥 Intenso</div>
-                </div>
-              </div>
-            </div>
-
-            <!-- FILA: CARÁTULA GIRATORIA AMBIENTAL -->
-            <div class="settings-row">
-              <div class="settings-row-text">
-                <strong>Carátula Giratoria Ambiental</strong>
-                <span>Gira suavemente el fondo desenfocado para un efecto holográfico vivo.</span>
-              </div>
-              <label class="switch">
-                <input type="checkbox" id="setting-chk-spinning-cover">
-                <span class="slider"></span>
-              </label>
-            </div>
-
-            <!-- FILA: VELOCIDAD DE ROTACIÓN -->
-            <div class="settings-row" id="row-spin-speed">
-              <div class="settings-row-text">
-                <strong>Velocidad de Giro</strong>
-                <span>Ritmo de rotación del fondo ambiental desenfocado.</span>
-              </div>
-              <div class="ios-dropdown" id="dropdown-spin-speed" data-val="normal">
-                <button type="button" class="ios-dropdown-trigger">
-                  <span class="ios-dropdown-label">✨ Normal (Equilibrado)</span>
-                  <span class="ios-dropdown-arrow">▾</span>
-                </button>
-                <div class="ios-dropdown-menu">
-                  <div class="ios-dropdown-item" data-val="slow">🌙 Lenta (Hipnótica)</div>
-                  <div class="ios-dropdown-item active" data-val="normal">✨ Normal (Equilibrado)</div>
-                  <div class="ios-dropdown-item" data-val="fast">⚡ Rápida (Vinilo)</div>
-                </div>
-              </div>
-            </div>
-
-            <!-- DOCK DE CÁPSULAS MAGNÉTICAS (DYNAMIC ISLAND STYLE) -->
-            <div class="settings-row magnetic-dock-card">
-              <div class="settings-row-text" style="max-width: 100%;">
-                <div style="display: flex; justify-content: space-between; align-items: center;">
-                  <strong>Espacio de Trabajo Modular</strong>
-                  <span class="magnetic-dock-hint">⚡ ARRASTRA PARA ORDENAR • CLIC EN CÁPSULA PARA ACTIVAR/APAGAR</span>
-                </div>
-                <span>Personaliza tu cabecera: reordena los módulos con arrastre magnético o apaga los que no utilices.</span>
-              </div>
-
-              <!-- CONTENEDOR CÁPSULA FLOTANTE -->
-              <div class="magnetic-capsule-chassis">
-                <div class="magnetic-capsule-dock" id="magnetic-capsule-dock">
-                  <!-- Se inyectan las cápsulas dinámicamente -->
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- TAB 3: MOTOR & RED -->
-          <div id="tab-content-engine" class="settings-tab-content">
-            <div class="settings-row">
-              <div class="settings-row-text">
-                <strong>Límite de Descarga</strong>
-                <span>Para no comerte todo el internet si juegas o ves directos.</span>
-              </div>
-              <div class="ios-dropdown" id="dropdown-speed" data-val="0">
-                <button type="button" class="ios-dropdown-trigger">
-                  <span class="ios-dropdown-label">⚡ Ilimitado</span>
-                  <span class="ios-dropdown-arrow">▾</span>
-                </button>
-                <div class="ios-dropdown-menu">
-                  <div class="ios-dropdown-item active" data-val="0">⚡ Ilimitado</div>
-                  <div class="ios-dropdown-item" data-val="5M">🐢 5 MB/s</div>
-                  <div class="ios-dropdown-item" data-val="10M">🚀 10 MB/s</div>
-                  <div class="ios-dropdown-item" data-val="25M">🔥 25 MB/s</div>
-                </div>
-              </div>
-            </div>
-
-            <div class="settings-row">
-              <div class="settings-row-text">
-                <strong>Si el archivo ya existe</strong>
-                <span>Qué hacer cuando un episodio o película ya está en tu carpeta.</span>
-              </div>
-              <div class="ios-dropdown" id="dropdown-conflict" data-val="rename">
-                <button type="button" class="ios-dropdown-trigger">
-                  <span class="ios-dropdown-label">🔢 Renombrar (1)</span>
-                  <span class="ios-dropdown-arrow">▾</span>
-                </button>
-                <div class="ios-dropdown-menu">
-                  <div class="ios-dropdown-item active" data-val="rename">🔢 Renombrar (1)</div>
-                  <div class="ios-dropdown-item" data-val="skip">⏭ Omitir descarga</div>
-                  <div class="ios-dropdown-item" data-val="overwrite">🔁 Sobrescribir</div>
-                </div>
-              </div>
-            </div>
-
-            <div class="settings-row">
-              <div class="settings-row-text">
-                <strong>Conexiones por Archivo (Aria2)</strong>
-                <span>Hilos simultáneos que abren tus descargas para maximizar la velocidad.</span>
-              </div>
-              <div class="ios-dropdown" id="dropdown-aria-conn" data-val="16">
-                <button type="button" class="ios-dropdown-trigger">
-                  <span class="ios-dropdown-label">🚀 16 Hilos (Recomendado)</span>
-                  <span class="ios-dropdown-arrow">▾</span>
-                </button>
-                <div class="ios-dropdown-menu">
-                  <div class="ios-dropdown-item" data-val="4">🐢 4 Hilos (Bajo)</div>
-                  <div class="ios-dropdown-item" data-val="8">⚡ 8 Hilos (Medio)</div>
-                  <div class="ios-dropdown-item active" data-val="16">🚀 16 Hilos (Recomendado)</div>
-                </div>
-              </div>
-            </div>
-
-            <div class="settings-row">
-              <div class="settings-row-text">
-                <strong>Diagnóstico de descargas</strong>
-                <span>Consulta velocidad, reproductor y errores. No guarda enlaces completos ni cookies.</span>
-              </div>
-              <button id="btn-open-download-diagnostics" class="settings-action-btn">
-                <span id="txt-open-download-diagnostics">📊 Abrir registro</span>
-              </button>
-            </div>
-
-            <div class="settings-row">
-              <div class="settings-row-text">
-                <strong>Acción al Completar Lote</strong>
-                <span>Comportamiento de Windows una vez la descarga termina con éxito.</span>
-              </div>
-              <div class="ios-dropdown" id="dropdown-finish-action" data-val="open_folder">
-                <button type="button" class="ios-dropdown-trigger">
-                  <span class="ios-dropdown-label">📁 Abrir Carpeta</span>
-                  <span class="ios-dropdown-arrow">▾</span>
-                </button>
-                <div class="ios-dropdown-menu">
-                  <div class="ios-dropdown-item active" data-val="open_folder">📁 Abrir Carpeta</div>
-                  <div class="ios-dropdown-item" data-val="none">🛑 No hacer nada</div>
-                </div>
-              </div>
-            </div>
-
-            <div class="settings-status-box">
-              <div class="settings-status-item">
-                <span>Motor de bajadas (aria2c):</span>
-                <strong id="status-bin-aria" class="status-pill">COMPROBANDO...</strong>
-              </div>
-              <div class="settings-status-item">
-                <span>Procesador de vídeo (ffmpeg):</span>
-                <strong id="status-bin-ffmpeg" class="status-pill">COMPROBANDO...</strong>
-              </div>
-              <div class="settings-status-item">
-                <span>Receptor del navegador:</span>
-                <strong style="color: #10b981;">PUERTO 6800 LISTO</strong>
-              </div>
-            </div>
-          </div>
-
-          <!-- TAB 4: ACERCA DE -->
-          <div id="tab-content-about" class="settings-tab-content">
-            <div class="about-hero-box">
-              <div class="about-logo-halo">
-                <span class="halo-particle"></span>
-                <span class="about-logo-emoji">⚡</span>
-              </div>
-              <h2>Aurion Desktop</h2>
-              <div class="about-version-badge-wrap">
-                <span class="about-version-tag">Versión 2.0.0</span>
-                <span class="about-build-tag">BUILD ESTABLE</span>
-              </div>
-              <p>Centro multimedia ultrarrápido y modular para descargas directas de Anime, Películas y YouTube sin anuncios ni bloqueos.</p>
-              
-              <div class="about-update-action-cluster">
-                <div class="update-status-feedback" id="up-status" role="status"></div>
-                <div class="about-update-buttons">
-                  <button id="up-check" class="btn-check-updates-god" type="button">Buscar actualizaciones</button>
-                  <button id="up-news" class="btn-check-updates-god" type="button">Ver novedades</button>
-                </div>
-                <div class="settings-row">
-                  <div class="settings-row-text">
-                    <strong>Actualizar automáticamente</strong>
-                    <span>Descarga las versiones nuevas en segundo plano y avisa antes de reiniciar.</span>
-                  </div>
-                  <label class="switch">
-                    <input type="checkbox" id="setting-chk-updates" checked>
-                    <span class="slider"></span>
-                  </label>
-                </div>
-              </div>
-
-              <div class="about-meta-footer">
-                <span>Desarrollado para máxima eficiencia y velocidad</span>
-                <span>Aurion Engine • MIT License</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- POPUP GLASS DE CONFIRMACIÓN DE RESET -->
-      <div id="settings-confirm-dialog" class="settings-confirm-overlay" style="display: none;">
-        <div class="settings-confirm-card">
-          <div class="settings-confirm-icon">⚠️</div>
-          <h4 class="settings-confirm-title">¿Restablecer Ajustes?</h4>
-          <p class="settings-confirm-desc">Se restaurarán todos los valores originales de Aurion. Las descargas ya guardadas no se verán afectadas.</p>
-          <div class="settings-confirm-actions">
-            <button id="btn-cancel-reset" type="button" class="btn-confirm-cancel">Cancelar</button>
-            <button id="btn-do-reset" type="button" class="btn-confirm-danger">Restablecer</button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
+    </article>
+    <button class="st-close" id="st-close" type="button" aria-label="Cerrar los ajustes" title="Cerrar (Esc)"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="m5 5 10 10M15 5 5 15"/></svg></button>
+  </section>
 
   <!-- AVISO DE ACTUALIZACIÓN (css/updates.css + js/modules/updates.js) -->
   <aside class="up up-toast" id="up-toast" role="status" aria-labelledby="up-toast-title" hidden>
@@ -1207,32 +973,6 @@
     </section>
   </div>
 
-  <!-- CURSOR VIRTUAL PARA DEMOS INTERACTIVAS -->
-  <div class="tour-virtual-cursor" id="tour-virtual-cursor">
-    <svg viewBox="0 0 24 24" width="22" height="22" fill="#ffffff" stroke="#000000" stroke-width="1.5">
-      <path d="M4 3l7.5 17 2.5-6.5L20.5 11 4 3z"/>
-    </svg>
-  </div>
-
-  <!-- HUD DEL TOUR GUIADO CINEMÁTICO -->
-  <div class="tour-backdrop" id="tour-backdrop"></div>
-  <div class="tour-card" id="tour-card">
-    <div class="tour-card-header">
-      <div class="tour-step-badge" id="tour-step-badge">PASO 1 DE 13</div>
-      <button class="tour-card-skip" id="tour-btn-skip">Saltar todo ✕</button>
-    </div>
-    <div class="tour-card-body">
-      <h3 class="tour-card-title" id="tour-card-title">Título del paso</h3>
-      <p class="tour-card-desc" id="tour-card-desc">Descripción detallada de la función.</p>
-    </div>
-    <div class="tour-card-actions" id="tour-card-actions">
-      <!-- Los botones de navegación se inyectan dinámicamente -->
-    </div>
-  </div>
-
-  <!-- Tours guiados -->
-  <script src="js/tours/tour_cinema.js"></script>
-
   <!-- Módulos específicos -->
   <script src="js/animations.js"></script>
   <script src="js/modules/youtube_kit.js"></script>
@@ -1247,6 +987,7 @@
   <script src="js/modules/youtube.js"></script>
   <script src="js/modules/tidy.js"></script>
   <script src="js/modules/settings.js"></script>
+  <script src="js/modules/settings_view.js"></script>
   <script src="js/vendor/gsap.min.js"></script>
   <script src="js/modules/companion.js"></script>
   <script src="js/modules/extension_setup.js"></script>
@@ -1261,7 +1002,6 @@
   <script src="js/modules/anime_calendar.js"></script>
   <script src="js/modules/anime_view.js"></script>
   <script src="js/modules/anime.js"></script>
-  <script src="js/modules/cinema.js"></script>
   <script src="js/modules/extension_bridge.js"></script>
 
   <!-- MODAL HUD: HISTORIAL DE DESCARGAS Y TELEMETRÍA SQLITE -->
@@ -1289,7 +1029,7 @@
           <strong class="history-stat-value" id="hist-stat-size" style="color: var(--color-accent-1);">0 MB</strong>
         </div>
         <div class="history-stat-box">
-          <span class="history-stat-label">ANIME / CINE / YT</span>
+          <span class="history-stat-label">ANIME / YOUTUBE</span>
           <strong class="history-stat-value" id="hist-stat-breakdown" style="font-size: 14px;">0 • 0 • 0</strong>
         </div>
       </div>
@@ -1300,7 +1040,6 @@
         <div class="history-filter-pills" id="history-filter-pills">
           <button class="hist-pill active" data-filter="all">TODOS</button>
           <button class="hist-pill" data-filter="anime">ANIME</button>
-          <button class="hist-pill" data-filter="movie">CINE</button>
           <button class="hist-pill" data-filter="youtube">YOUTUBE</button>
         </div>
         <button id="btn-clear-history" class="btn-neu" style="height: 38px; padding: 0 14px; border-radius: 12px !important; color: #f87171 !important;" title="Vaciar registro de base de datos">🗑 Vaciar</button>

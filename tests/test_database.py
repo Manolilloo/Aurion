@@ -35,8 +35,8 @@ class DatabaseTests(unittest.TestCase):
 
     def test_filters_history(self):
         self.db.log_download("Anime One", "anime", "720p", 100, "a.mkv")
-        self.db.log_download("Movie One", "movie", "1080p", 200, "b.mp4")
-        self.assertEqual(len(self.db.get_history(mode_filter="movie")["items"]), 1)
+        self.db.log_download("Video One", "youtube", "1080p", 200, "b.mp4")
+        self.assertEqual(len(self.db.get_history(mode_filter="youtube")["items"]), 1)
         self.assertEqual(len(self.db.get_history(search_query="Anime")["items"]), 1)
 
     def test_delete_and_clear(self):
