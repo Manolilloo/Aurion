@@ -19,7 +19,7 @@ window.SettingsModule = (function() {
     ariaConnections: '16',
     finishAction: 'open_folder',
     sectionsOrder: ['anime', 'movie', 'youtube'],
-    sectionsVisibility: { anime: true, movie: true, youtube: true }
+    sectionsVisibility: { anime: true, movie: false, youtube: true }
   };
 
   let currentSettings = { ...defaultSettings };
@@ -198,9 +198,16 @@ window.SettingsModule = (function() {
       youtube: { title: 'YouTube', emoji: '🔴', color: '#ff0055', glow: 'rgba(255, 0, 85, 0.45)' }
     };
 
-    cfg.sectionsOrder.forEach((key) => {
-      const isVisible = cfg.sectionsVisibility[key] !== false;
-      const meta = metadata[key] || { title: key, emoji: '⚡', color: '#ffd60a', glow: 'rgba(255, 214, 10, 0.3)' };
+    const safeOrder = Array.isArray(cfg.sectionsOrder)
+      ? [...new Set(cfg.sectionsOrder.filter(key => Object.prototype.hasOwnProperty.call(metadata, key)))]
+      : Object.keys(metadata);
+    const safeVisibility = cfg.sectionsVisibility && typeof cfg.sectionsVisibility === 'object'
+      ? cfg.sectionsVisibility
+      : {};
+
+    safeOrder.forEach((key) => {
+      const isVisible = safeVisibility[key] !== false;
+      const meta = metadata[key];
 
       const pill = document.createElement('div');
       pill.className = `magnetic-pill ${isVisible ? '' : 'is-off'}`;
@@ -209,14 +216,22 @@ window.SettingsModule = (function() {
       pill.style.setProperty('--pill-color', meta.color);
       pill.style.setProperty('--pill-glow', meta.glow);
 
-      pill.innerHTML = `
-        <div class="magnetic-pill-left">
-          <span class="magnetic-pill-grip">⠿</span>
-          <span class="magnetic-pill-emoji">${meta.emoji}</span>
-          <span class="magnetic-pill-name">${meta.title}</span>
-        </div>
-        <div class="magnetic-pill-led" title="${isVisible ? 'Apagar sección' : 'Activar sección'}"></div>
-      `;
+      const left = document.createElement('div');
+      left.className = 'magnetic-pill-left';
+      const grip = document.createElement('span');
+      grip.className = 'magnetic-pill-grip';
+      grip.textContent = '⠿';
+      const emoji = document.createElement('span');
+      emoji.className = 'magnetic-pill-emoji';
+      emoji.textContent = meta.emoji;
+      const name = document.createElement('span');
+      name.className = 'magnetic-pill-name';
+      name.textContent = meta.title;
+      const led = document.createElement('div');
+      led.className = 'magnetic-pill-led';
+      led.title = isVisible ? 'Apagar sección' : 'Activar sección';
+      left.append(grip, emoji, name);
+      pill.append(left, led);
 
       // Drag & Drop con físicas elásticas
       pill.addEventListener('dragstart', (e) => {
@@ -489,6 +504,26 @@ window.SettingsModule = (function() {
       }
     });
 
+    // Abrir el registro técnico de descargas
+    const btnOpenDiagnostics = document.getElementById('btn-open-download-diagnostics');
+    const txtOpenDiagnostics = document.getElementById('txt-open-download-diagnostics');
+    btnOpenDiagnostics?.addEventListener('click', async () => {
+      if (typeof window.playSynth === 'function') window.playSynth('click');
+      if (txtOpenDiagnostics) txtOpenDiagnostics.textContent = 'Abriendo registro...';
+
+      let opened = false;
+      if (window.pyCall) {
+        opened = await window.pyCall('open_download_diagnostics');
+      }
+
+      if (txtOpenDiagnostics) {
+        txtOpenDiagnostics.textContent = opened ? 'Registro abierto' : 'No se pudo abrir';
+        setTimeout(() => {
+          txtOpenDiagnostics.textContent = '📊 Abrir registro';
+        }, 2200);
+      }
+    });
+
     // Diálogo propio de reseteo de fábrica
     const confirmOverlay = document.getElementById('settings-confirm-dialog');
     const btnOpenReset = document.getElementById('btn-reset-factory');
@@ -548,42 +583,6 @@ window.SettingsModule = (function() {
           btnClean.style.pointerEvents = 'auto';
         }, 2200);
       }, 400);
-    });
-
-    // Buscar actualizaciones
-    const btnUpdateCheck = document.getElementById('btn-manual-check-updates');
-    const txtUpdate = document.getElementById('update-btn-txt');
-    const feedbackEl = document.getElementById('update-status-feedback');
-
-    btnUpdateCheck?.addEventListener('click', () => {
-      if (typeof window.playSynth === 'function') window.playSynth('chord');
-      btnUpdateCheck.classList.add('is-checking');
-      if (txtUpdate) txtUpdate.textContent = 'Verificando repositorio...';
-      if (feedbackEl) {
-        feedbackEl.textContent = 'Conectando con GitHub API...';
-        feedbackEl.style.color = '#94a3b8';
-      }
-
-      if (window.pyCall) {
-        window.pyCall('check_for_updates');
-      }
-
-      setTimeout(() => {
-        btnUpdateCheck.classList.remove('is-checking');
-        if (txtUpdate) txtUpdate.textContent = 'Buscar actualizaciones ahora';
-        if (feedbackEl) {
-          const isModalOpen = document.getElementById('update-modal-overlay')?.classList.contains('active');
-          if (!isModalOpen) {
-            feedbackEl.textContent = '✔ ¡Aurion v1.1.9 está completamente al día!';
-            feedbackEl.style.color = '#10b981';
-            setTimeout(() => {
-              feedbackEl.textContent = '';
-            }, 3500);
-          } else {
-            feedbackEl.textContent = '';
-          }
-        }
-      }, 2500);
     });
   }
 

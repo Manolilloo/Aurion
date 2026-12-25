@@ -1,3 +1,58 @@
+(function observeManifestResources() {
+  const seenManifestUrls = new Set();
+  const MAIN_WORLD_SOURCE = 'aurion-main-world';
+  const MAIN_WORLD_MESSAGE = 'AURION_MANIFEST_RESOURCE';
+
+  function reportManifest(rawUrl, contentType = '') {
+    try {
+      const resourceUrl = new URL(String(rawUrl || ''), window.location.href);
+      if (!['http:', 'https:'].includes(resourceUrl.protocol)) return;
+
+      const mime = String(contentType || '').split(';', 1)[0].trim().toLowerCase();
+      const isManifestUrl = /\.(?:mpd|m3u8)$/i.test(resourceUrl.pathname);
+      const isManifestMime = mime.includes('dash+xml') || mime.includes('mpegurl');
+      if (!isManifestUrl && !isManifestMime) return;
+
+      const normalizedUrl = resourceUrl.href;
+      if (seenManifestUrls.has(normalizedUrl)) return;
+      seenManifestUrls.add(normalizedUrl);
+
+      const pending = chrome.runtime.sendMessage({
+        type: 'MANIFEST_RESOURCE_FOUND',
+        url: normalizedUrl,
+        contentType: mime
+      });
+      if (pending && typeof pending.catch === 'function') pending.catch(() => {});
+    } catch (_) {}
+  }
+
+  window.addEventListener('message', (event) => {
+    if (
+      event.source !== window
+      || event.data?.source !== MAIN_WORLD_SOURCE
+      || event.data?.type !== MAIN_WORLD_MESSAGE
+    ) return;
+
+    reportManifest(event.data.url, event.data.contentType);
+  });
+
+  try {
+    performance.getEntriesByType('resource').forEach((entry) => reportManifest(entry.name));
+    const observer = new PerformanceObserver((list) => {
+      list.getEntries().forEach((entry) => reportManifest(entry.name));
+    });
+    observer.observe({ type: 'resource', buffered: true });
+  } catch (_) {}
+})();
+
+// Todos los marcos responden: así se sabe qué reproductor sigue en la página y se ve.
+chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg?.type === 'AURION_FRAME_STATE') {
+    sendResponse({ visible: window.innerWidth > 1 && window.innerHeight > 1 });
+  }
+  return false;
+});
+
 if (window.top !== window) {
   // EJECUCIÓN EN IFRAMES: Detectar resolución nativa y fuentes <video src="http..."> directas
   let lastReportedSrc = '';
@@ -14,12 +69,13 @@ if (window.top !== window) {
 
       if (megaVideo && !isUnavailable && (megaVideo.readyState >= 1 || megaVideo.src || megaVideo.currentSrc)) {
         lastReportedSrc = href;
-        window.top.postMessage({
-          aurionType: 'EMBED_IFRAME_DETECTED',
-          url: href,
-          source: 'MEGA',
-          resolution: megaVideo.videoHeight > 0 ? `${megaVideo.videoHeight}p` : '1080p'
-        }, '*');
+        try {
+          chrome.runtime.sendMessage({
+            type: 'MEGA_EMBED_FOUND',
+            url: href,
+            resolution: megaVideo.videoHeight > 0 ? `${megaVideo.videoHeight}p` : 'Auto'
+          });
+        } catch (_) {}
       }
     }
 
@@ -31,6 +87,7 @@ if (window.top !== window) {
         aurionType: 'NATIVE_RES_DETECTED',
         height: v.videoHeight,
         resolution: `${v.videoHeight}p`,
+        src: v.currentSrc || v.src || '',
         frameUrl: window.location.href
       }, '*');
     }
@@ -57,8 +114,11 @@ if (window.top !== window) {
   // EJECUCIÓN EN LA VENTANA PRINCIPAL
   let activeMedia = null;
   let detectedStreams = [];
+  let chosenUrl = '';
   let isHostMuted = false;
-  let lastScannedIframeSrc = '';
+  let bar = null;
+  let dismissed = false;
+  let delivery = { url: '', state: 'idle', message: '' };
 
   const currentHostname = window.location.hostname;
 
@@ -67,10 +127,7 @@ if (window.top !== window) {
       chrome.storage.local.get(['disabledHosts'], (res) => {
         const list = res?.disabledHosts || [];
         isHostMuted = list.includes(currentHostname);
-        if (isHostMuted) {
-          const existingPill = document.getElementById('aurion-floating-pill');
-          if (existingPill) existingPill.classList.remove('aurion-visible');
-        }
+        if (isHostMuted) bar?.hide();
         if (typeof callback === 'function') callback(isHostMuted);
       });
     } catch (_) {
@@ -85,36 +142,82 @@ if (window.top !== window) {
       if (area === 'local' && changes.disabledHosts) {
         const newList = changes.disabledHosts.newValue || [];
         isHostMuted = newList.includes(currentHostname);
-        const existingPill = document.getElementById('aurion-floating-pill');
-        if (isHostMuted && existingPill) {
-          existingPill.classList.remove('aurion-visible');
-        } else if (!isHostMuted && activeMedia) {
-          createOrUpdateHUD(activeMedia, detectedStreams);
-        }
+        if (isHostMuted) bar?.hide();
+        else if (activeMedia) showMedia(activeMedia, detectedStreams);
       }
     });
   } catch (_) {}
 
-  function formatBytes(bytes) {
-    if (!bytes || bytes <= 0) return '';
-    const mb = bytes / (1024 * 1024);
-    if (mb >= 1024) return (mb / 1024).toFixed(2) + ' GB';
-    return Math.round(mb) + ' MB';
-  }
-
-  function estimateBytesFromResolution(resStr) {
-    const h = parseInt(resStr, 10);
-    if (!h || isNaN(h)) return 0;
-    const bitrateMap = { 1080: 2600000, 720: 1400000, 480: 750000, 360: 400000 };
-    const bw = bitrateMap[h] || (h >= 1080 ? 2600000 : 1400000);
-    return Math.round((bw * 1440) / 8);
-  }
-
   // Los streams de VOE, Streamtape, MixDrop, etc. se capturan directamente por red (.m3u8 / .mp4)
   // y MEGA se notifica desde dentro de su iframe solo cuando el vídeo es reproducible.
 
+  // Al cambiar de servidor se pregunta qué vídeos siguen vigentes. Solo se vigila la
+  // página cuando ya hay algo detectado.
+  let playerWatcher = null;
+  let refreshTimer = 0;
+
+  function scheduleRefresh(delay) {
+    clearTimeout(refreshTimer);
+    refreshTimer = setTimeout(() => {
+      try {
+        chrome.runtime.sendMessage({ type: 'AURION_REFRESH_MEDIA' })?.catch?.(() => {});
+      } catch (_) {}
+    }, delay);
+  }
+
+  function watchPlayers() {
+    if (playerWatcher) return;
+    const hasFrame = (node) => node.nodeType === 1
+      && (node.tagName === 'IFRAME' || Boolean(node.querySelector('iframe')));
+    playerWatcher = new MutationObserver((changes) => {
+      const playerChanged = changes.some((change) => change.type === 'attributes'
+        ? change.target.tagName === 'IFRAME'
+        : [...change.addedNodes, ...change.removedNodes].some(hasFrame));
+      if (!playerChanged) return;
+      bar?.place();
+      scheduleRefresh(400);
+    });
+    playerWatcher.observe(document.documentElement, {
+      childList: true, subtree: true, attributes: true, attributeFilter: ['src']
+    });
+    document.addEventListener('click', () => scheduleRefresh(700), true);
+  }
+
   // EXTRACTOR DE ALTA PRECISIÓN PARA NOMBRE DE ANIME, TEMPORADA, ARCO Y EPISODIO
+  // El encabezado de la página es igual en todos los episodios de una serie. La dirección no:
+  // a veces lleva otro nombre, una errata o un número repetido.
+  function readEpisodeHeading() {
+    const lastNumber = window.location.pathname.match(/(\d{1,4})\/?$/)?.[1];
+
+    for (const heading of document.querySelectorAll('h1')) {
+      const text = (heading.textContent || '').replace(/\s+/g, ' ').trim();
+      let match = text.match(/^(.+?)\s*:\s*(\d{1,2})x(\d{1,4})$/i);
+      if (match) return { series: match[1], season: Number(match[2]), episode: Number(match[3]) };
+
+      match = text.match(/^(?:Episodio|Cap[ií]tulo)\s+(\d{1,4})\b[^-–—]*\s[-–—]\s+(.+)$/i);
+      if (match) return { series: match[2], season: 0, episode: Number(match[1]) };
+
+      match = text.match(/^Ver\s+(.+?)\s+[-–—]\s+(\d{1,4})$/i);
+      if (match) return { series: match[1], season: 0, episode: Number(match[2]) };
+
+      match = text.match(/^(.+?)\s+(\d{1,4})$/);
+      if (match && Number(match[2]) === Number(lastNumber)) {
+        return { series: match[1], season: 0, episode: Number(match[2]) };
+      }
+    }
+    return null;
+  }
+
   function getCleanMediaTitle() {
+    const heading = readEpisodeHeading();
+    if (heading) {
+      let name = heading.series.replace(/[([{](?:Sub|Lat|Cast|1080|720|HD|TV)[^)\]}]*[)\]}]/gi, ' ')
+        .replace(/\s+/g, ' ').trim();
+      const saysSeason = /\b(?:season|temporada)\s*\d|\d(?:st|nd|rd|th)\s+season\b/i.test(name);
+      if (heading.season > 1 && !saysSeason) name += ` Season ${heading.season}`;
+      return `${name} - Ep ${heading.episode}`;
+    }
+
     let rawSeriesName = '';
     let detectedEp = null;
     let detectedSeason = null;
@@ -150,6 +253,14 @@ if (window.top !== window) {
       while (path.endsWith('/')) path = path.slice(0, -1);
       const segments = path.split('/').filter(Boolean);
 
+      // Direcciones del tipo /nombre-de-la-serie/11/
+      const lastSegment = segments[segments.length - 1] || '';
+      const seriesSegment = segments[segments.length - 2] || '';
+      if (/^\d{1,4}$/.test(lastSegment) && /[a-z]{3}/i.test(seriesSegment)
+        && !['episodio', 'ver', 'watch', 'anime', 'cap', 'capitulo'].includes(seriesSegment.toLowerCase())) {
+        detectedEp = parseInt(lastSegment, 10);
+      }
+
       let targetSlug = '';
       const validFolders = ['episodio', 'ver', 'watch', 'anime', 'cap', 'capitulo'];
       const epIndex = segments.findIndex(s => validFolders.includes(s.toLowerCase()));
@@ -173,7 +284,7 @@ if (window.top !== window) {
           detectedEp = parseInt(xMatch[2], 10);
         } else {
           const cMatch = targetSlug.match(/[-_](?:cap|capitulo|ep|episodio)?[-_]?(\d{1,4})(?!.)/i);
-          if (cMatch) detectedEp = parseInt(cMatch[1], 10);
+          if (cMatch && detectedEp === null) detectedEp = parseInt(cMatch[1], 10);
         }
 
         if (!rawSeriesName) {
@@ -219,8 +330,9 @@ if (window.top !== window) {
 
     // Detectar temporada explícita en el texto
     if (!detectedSeason) {
-      let seaInTxt = combinedText.match(/(?:temporada|season)\s*(\d{1,2})/i);
-      if (!seaInTxt) seaInTxt = combinedText.match(/(\d{1,2})(?:st|nd|rd|th)\s*season/i);
+      // "2nd Season 12" es la temporada 2, episodio 12.
+      let seaInTxt = combinedText.match(/(\d{1,2})(?:st|nd|rd|th)\s*season/i);
+      if (!seaInTxt) seaInTxt = combinedText.match(/(?:temporada|season)\s*(\d{1,2})/i);
       if (seaInTxt) detectedSeason = parseInt(seaInTxt[1], 10);
     }
 
@@ -244,6 +356,7 @@ if (window.top !== window) {
     }
 
     if (detectedSeason && detectedSeason > 1) {
+      cleanTitle = cleanTitle.replace(new RegExp('\\bS0?' + detectedSeason + '\\b', 'i'), 'Season ' + detectedSeason);
       const sRegex = new RegExp('(?:season|temporada)\\s*' + detectedSeason + '|\\b' + detectedSeason + '(?:st|nd|rd|th)?\\s*season', 'i');
       if (!sRegex.test(cleanTitle)) {
         cleanTitle = cleanTitle + ' Season ' + detectedSeason;
@@ -256,249 +369,122 @@ if (window.top !== window) {
     return cleanTitle || 'Episodio';
   }
 
-  function findSurgicalPlayerElement() {
-    const specificSelectors = [
-      '#video_player', '#player_div', '#reproductor', '#embed_holder',
-      '.video-player-container', '.player-container', '.embed-responsive',
-      '.play-box', '#player', '.player', '.vbox', '#playex', '.TPlayer'
-    ];
-
-    for (const sel of specificSelectors) {
-      const container = document.querySelector(sel);
-      if (container && container.offsetWidth > 0 && container.offsetHeight > 0) {
-        return container;
-      }
-    }
-
-    const iframes = document.querySelectorAll('iframe');
-    for (const f of iframes) {
-      const r = f.getBoundingClientRect();
-      if (r.width >= 260 && r.height >= 140) return f;
-    }
-    return null;
-  }
-
-  function positionHUD(pill) {
-    const player = findSurgicalPlayerElement();
-    const pillWidth = 335;
-    const gap = 14;
-
-    if (player) {
-      const rect = player.getBoundingClientRect();
-      const scrollX = window.pageXOffset || document.documentElement.scrollLeft;
-      const scrollY = window.pageYOffset || document.documentElement.scrollTop;
-      const spaceRight = window.innerWidth - (rect.right + gap);
-
-      let targetLeft = spaceRight >= pillWidth
-        ? rect.right + gap + scrollX
-        : Math.max(10, rect.left - pillWidth - gap + scrollX);
-      let targetTop = rect.top + scrollY + 8;
-
-      pill.style.position = 'absolute';
-      pill.style.left = `${Math.round(targetLeft)}px`;
-      pill.style.top = `${Math.round(targetTop)}px`;
-    } else {
-      pill.style.position = 'fixed';
-      pill.style.top = '85px';
-      pill.style.right = '24px';
-      pill.style.left = 'auto';
-    }
-  }
-
-  function renderPillDetails(media) {
-    if (!media) return;
-    activeMedia = media;
-
-    const titleEl = document.getElementById('aurion-pill-title');
-    const serverEl = document.getElementById('aurion-pill-server');
-    const urlEl = document.getElementById('aurion-pill-url');
-    const metaTag = document.getElementById('aurion-pill-meta-tag');
-    const sizeTag = document.getElementById('aurion-pill-size-tag');
-    const countBadge = document.getElementById('aurion-pill-stream-count');
-    const selectEl = document.getElementById('aurion-stream-selector');
-
-    if (titleEl) titleEl.innerText = getCleanMediaTitle();
-    if (serverEl) serverEl.innerText = `⚡ ${media.source || 'STREAM'}`;
-    if (urlEl) urlEl.innerText = media.url;
-    if (metaTag) metaTag.innerText = media.resolution || '1080p';
-    if (countBadge) countBadge.innerText = `${detectedStreams.length} ${detectedStreams.length === 1 ? 'FUENTE' : 'FUENTES'}`;
-
-    const displayBytes = (media.bytes && media.bytes > 0)
-      ? media.bytes
-      : estimateBytesFromResolution(media.resolution);
-
-    if (sizeTag) {
-      if (displayBytes > 0) {
-        sizeTag.style.display = 'inline-block';
-        sizeTag.innerText = formatBytes(displayBytes);
-      } else {
-        sizeTag.style.display = 'none';
-      }
-    }
-
-    if (selectEl) {
-      if (detectedStreams.length > 1) {
-        selectEl.style.display = 'block';
-        selectEl.innerHTML = '';
-        detectedStreams.forEach((s, i) => {
-          const opt = document.createElement('option');
-          opt.value = i;
-          const bTxt = s.bytes > 0 ? ` • ${formatBytes(s.bytes)}` : '';
-          opt.textContent = `Fuente ${i + 1}: ${s.source} (${s.resolution || '1080p'}${bTxt})`;
-          if (s.url === media.url) opt.selected = true;
-          selectEl.appendChild(opt);
-        });
-      } else {
-        selectEl.style.display = 'none';
-      }
-    }
-  }
-
-  function createOrUpdateHUD(media, list = []) {
-    if (!media || !media.url) return;
-    if (list && list.length > 0) {
-      detectedStreams = list;
-    } else if (!detectedStreams.some(x => x.url === media.url)) {
-      detectedStreams.unshift(media);
-    }
-
-    syncMutedState((muted) => {
-      if (muted) return;
-
-      let pill = document.getElementById('aurion-floating-pill');
-      if (!pill) {
-        pill = document.createElement('div');
-        pill.id = 'aurion-floating-pill';
-        pill.innerHTML = `
-          <div class="aurion-pill-header">
-            <div class="aurion-pill-badge-box">
-              <div class="aurion-pill-dot"></div>
-              <span class="aurion-pill-badge">AURION SNIFFER V4</span>
-            </div>
-            <div class="aurion-pill-actions">
-              <span class="aurion-pill-count-chip" id="aurion-pill-stream-count">1 FUENTE</span>
-              <button class="aurion-pill-btn-icon" id="aurion-close-hud" title="Ocultar panel">✕</button>
-            </div>
-          </div>
-          <div class="aurion-pill-title" id="aurion-pill-title"></div>
-          <select id="aurion-stream-selector" class="aurion-stream-selector" style="display: none;"></select>
-          <div class="aurion-pill-preview-box">
-            <div class="aurion-pill-preview-top">
-              <span class="aurion-pill-server-tag" id="aurion-pill-server">SERVIDOR</span>
-              <div style="display: flex; gap: 5px; align-items: center;">
-                <span class="aurion-pill-server-tag" id="aurion-pill-size-tag" style="background: rgba(0,255,170,0.12); color: #00ffaa; border-color: rgba(0,255,170,0.3); display: none;"></span>
-                <span class="aurion-pill-server-tag" id="aurion-pill-meta-tag" style="background: rgba(255,214,10,0.14); color: #ffd60a; border-color: rgba(255,214,10,0.35);">1080p</span>
-              </div>
-            </div>
-            <div class="aurion-pill-url-preview" id="aurion-pill-url">...</div>
-          </div>
-          <button class="aurion-pill-btn-send" id="aurion-pill-send">
-            <span>ENVIAR A AURION STUDIO</span>
-            <span style="font-size: 14px;">⚡</span>
-          </button>
-        `;
-        document.body.appendChild(pill);
-
-        document.getElementById('aurion-close-hud').addEventListener('click', (e) => {
-          e.stopPropagation();
-          pill.classList.remove('aurion-visible');
-        });
-
-        document.getElementById('aurion-stream-selector').addEventListener('change', (e) => {
-          const idx = parseInt(e.target.value, 10);
-          if (detectedStreams[idx]) {
-            renderPillDetails(detectedStreams[idx]);
-          }
-        });
-
-        document.getElementById('aurion-pill-send').addEventListener('click', async () => {
-          const btn = document.getElementById('aurion-pill-send');
-          btn.innerHTML = '<span>SINCRONIZANDO CON AURION...</span>';
-
-          const payload = {
-            page_title: getCleanMediaTitle(),
-            page_url: activeMedia?.pageUrl || window.location.href,
-            stream_url: activeMedia?.url || window.location.href,
-            resolution: activeMedia?.resolution || '1080p',
-            bytes: activeMedia?.bytes || 0
-          };
-
-          try {
-            const resp = await fetch('http://127.0.0.1:6800/api/enqueue', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload)
-            });
-            if (resp.ok) {
-              btn.innerHTML = '<span>¡CAPÍTULO EN COLA! ✔</span>';
-              btn.classList.add('aurion-success');
-              setTimeout(() => {
-                pill.classList.remove('aurion-visible');
-                btn.classList.remove('aurion-success');
-                btn.innerHTML = '<span>ENVIAR A AURION STUDIO</span><span style="font-size: 14px;">⚡</span>';
-              }, 1100);
-            }
-          } catch (_) {
-            btn.innerHTML = '<span>ABRE AURION DESKTOP PRIMERO</span>';
-            setTimeout(() => {
-              btn.innerHTML = '<span>ENVIAR A AURION STUDIO</span><span style="font-size: 14px;">⚡</span>';
-            }, 2000);
-          }
-        });
-      }
-
-      renderPillDetails(media);
-      positionHUD(pill);
-      pill.classList.add('aurion-visible');
+  function renderBar() {
+    if (!bar || !activeMedia) return;
+    const current = delivery.url === activeMedia.url ? delivery : { state: 'idle', message: '' };
+    bar.render({
+      title: getCleanMediaTitle(),
+      media: activeMedia,
+      list: detectedStreams,
+      state: current.state,
+      message: current.message
     });
   }
 
-  setInterval(() => {
-    const pill = document.getElementById('aurion-floating-pill');
-    if (pill && pill.classList.contains('aurion-visible')) {
-      positionHUD(pill);
-    }
-  }, 1400);
+  async function sendActiveMedia() {
+    const media = activeMedia;
+    if (!media) return;
+    delivery = { url: media.url, state: 'sending', message: '' };
+    renderBar();
 
-  chrome.runtime.onMessage.addListener((msg) => {
-    if (msg.type === 'AURION_MEDIA_DETECTED') {
-      createOrUpdateHUD(msg.media, msg.mediaList || []);
+    let result = null;
+    try {
+      result = await chrome.runtime.sendMessage({
+        type: 'AURION_ENQUEUE',
+        payload: {
+          page_title: getCleanMediaTitle(),
+          page_url: media.pageUrl || window.location.href,
+          stream_url: media.url,
+          protocol: media.protocol || 'http',
+          resolution: media.resolution || 'Auto',
+          bytes: media.bytes || 0
+        }
+      });
+    } catch (_) {
+      // La extensión se recargó con esta pestaña abierta.
+      result = { ok: false, reload: true };
     }
+
+    if (result?.ok) {
+      delivery = { url: media.url, state: 'sent', message: '' };
+    } else {
+      let message = 'Aurion no ha aceptado este vídeo';
+      if (result?.reload) message = 'Recarga la página y prueba otra vez';
+      else if (result?.offline) message = 'Abre Aurion y prueba otra vez';
+      delivery = { url: media.url, state: 'error', message };
+    }
+    renderBar();
+  }
+
+  function clearMedia() {
+    activeMedia = null;
+    detectedStreams = [];
+    chosenUrl = '';
+    bar?.hide();
+  }
+
+  function showMedia(media, list = []) {
+    if (!media || !media.url) return;
+    watchPlayers();
+    detectedStreams = list.length > 0 ? list : [media];
+    activeMedia = detectedStreams.find(x => x.url === chosenUrl) || media;
+
+    syncMutedState((muted) => {
+      if (muted || dismissed || !activeMedia || !document.body) return;
+      bar ||= AurionPlayerBar.create({
+        onSend: sendActiveMedia,
+        onChoose: (index) => {
+          if (!detectedStreams[index]) return;
+          activeMedia = detectedStreams[index];
+          chosenUrl = activeMedia.url;
+          renderBar();
+        },
+        onClose: () => {
+          dismissed = true;
+          bar.hide();
+        }
+      });
+      renderBar();
+      bar.show();
+    });
+  }
+
+  // La página puede recolocar el reproductor sin avisar.
+  setInterval(() => bar?.place(), 2000);
+
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (msg.type === 'AURION_MEDIA_DETECTED') {
+      if (msg.media) showMedia(msg.media, msg.mediaList || []);
+      else clearMedia();
+    } else if (msg.type === 'AURION_CLEAN_TITLE') {
+      sendResponse({ title: getCleanMediaTitle() });
+    }
+    return false;
   });
 
   window.addEventListener('message', (event) => {
-    if (event.data?.aurionType === 'EMBED_IFRAME_DETECTED') {
-      const entry = {
-        url: event.data.url,
-        source: event.data.source || 'MEGA',
-        resolution: event.data.resolution || '1080p',
-        bytes: 240 * 1024 * 1024,
-        pageUrl: window.location.href,
-        timestamp: Date.now()
-      };
-      createOrUpdateHUD(entry, [entry, ...detectedStreams.filter(x => x.url !== entry.url)]);
-    } else if (event.data?.aurionType === 'NATIVE_RES_DETECTED') {
-      const metaTag = document.getElementById('aurion-pill-meta-tag');
-      const sizeTag = document.getElementById('aurion-pill-size-tag');
-      const newRes = event.data.resolution;
+    // Ignorar postMessage del propio sitio: solo aceptamos señales de iframes reales.
+    if (event.source === window || !/^https?:\/\//i.test(event.origin)) return;
 
-      if (newRes) {
-        if (metaTag) metaTag.innerText = newRes;
-        if (activeMedia) {
+    if (event.data?.aurionType === 'NATIVE_RES_DETECTED') {
+      try {
+        const frameUrl = new URL(String(event.data.frameUrl || ''));
+        const newRes = String(event.data.resolution || '');
+        if (
+          frameUrl.origin !== event.origin
+          || !/^\d{3,4}p$/.test(newRes)
+        ) return;
+
+        // Lo que se está viendo no siempre es la mejor calidad: no sustituye a la anunciada.
+        // Pero si lo que se ve es el propio archivo, su calidad es esa y no la que sugiera la dirección.
+        const isThisFile = activeMedia?.protocol === 'http' && event.data.src === activeMedia.url;
+        if (activeMedia && activeMedia.resolution !== newRes
+          && (isThisFile || !activeMedia.resolution || activeMedia.resolution === 'Auto')) {
           activeMedia.resolution = newRes;
-          if (!activeMedia.bytes || activeMedia.bytes === 0) {
-            activeMedia.bytes = estimateBytesFromResolution(newRes);
-          }
+          renderBar();
         }
-        if (sizeTag) {
-          const b = (activeMedia?.bytes && activeMedia.bytes > 0)
-            ? activeMedia.bytes
-            : estimateBytesFromResolution(newRes);
-          if (b > 0) {
-            sizeTag.style.display = 'inline-block';
-            sizeTag.innerText = formatBytes(b);
-          }
-        }
+      } catch (_) {
+        return;
       }
     }
   });
