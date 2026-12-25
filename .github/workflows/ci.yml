@@ -19,6 +19,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          lfs: true  # una prueba mide vídeos con el ffmpeg de bin/
 
       - name: Set up Python
         uses: actions/setup-python@v5
