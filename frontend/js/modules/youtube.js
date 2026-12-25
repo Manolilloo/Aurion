@@ -193,6 +193,18 @@ window.YouTubeSection = (function () {
     paint(DEEP, { y: Line.rail.y });
   }
 
+  /** Lo que llega del navegador se abre encima de lo que hubiera; una descarga en marcha sigue. */
+  function receive({ open: kind, id }) {
+    if (!stage) return;
+    window.YouTubeGuide.stop();
+    if (window.SettingsView?.isOpen()) window.SettingsView.close();
+    if ($('history-modal-overlay').classList.contains('active')) window.HistoryModule.closeModal();
+    if ($('ext-modal-overlay').classList.contains('active')) $('ext-modal-close').click();
+    if (!isActive()) window.setAppMode('youtube', true);
+    if (kind === 'playlist') openList({ id, title: '' });
+    else openVideo({ id, title: '' });
+  }
+
   function back() {
     if (place.view === 'home') return;
     const next = trail.pop() || { view: 'home', tone: HOME };
@@ -291,7 +303,7 @@ window.YouTubeSection = (function () {
   /** La primera vez, sin carpeta ni descargas, el tutorial se ofrece solo. */
   function welcome() {
     const KEY = 'aurion_yt_tour_v1.1.8_shown';
-    if (localStorage.getItem(KEY) || prefs().dir || Browse.hasRecent() || !isActive()) return;
+    if (localStorage.getItem(KEY) || prefs().dir || Browse.hasRecent() || !isActive() || place.view !== 'home') return;
     if (document.querySelector(MODALS) || !$('up-edition').hidden) return;
     localStorage.setItem(KEY, 'true');
     window.YouTubeGuide.start();
@@ -359,9 +371,10 @@ window.YouTubeSection = (function () {
 
   return {
     init, enter, leave, ownsKey, aim, boxOf, isAt, tint, save, folder, chooseFolder, paintFolder, say, back,
-    openVideo, openList, openChannel, openResults, refreshFolder: measureDisk,
+    openVideo, openList, openChannel, openResults, receive, refreshFolder: measureDisk,
     stage: () => stage, scale: () => size.scale, view: () => place.view, key: () => place.key,
     tone: id => toneOf(Kit.art.small(id))
   };
 })();
 window.initYoutubeModule = window.YouTubeSection.init;
+window.onYouTubeLink = window.YouTubeSection.receive;

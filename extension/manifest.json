@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Aurion Link Sniffer",
-  "version": "3.4.0",
-  "description": "Detector multimedia universal Liquid Glass (URL + MIME Sniffer) para Aurion Desktop",
+  "name": "Aurion",
+  "version": "4.1.1",
+  "description": "Manda a Aurion el episodio o el vídeo de YouTube que estás viendo.",
   "icons": {
     "16": "icon16.png",
     "32": "icon32.png",
@@ -10,52 +10,36 @@
     "128": "icon128.png"
   },
   "permissions": [
-    "activeTab",
     "tabs",
+    "webNavigation",
     "webRequest",
     "scripting",
+    "contextMenus",
     "storage",
     "cookies",
     "alarms",
     "declarativeNetRequestWithHostAccess"
   ],
   "host_permissions": [
-    "<all_urls>",
-    "http://127.0.0.1:6800/*",
-    "http://localhost:6800/*"
+    "<all_urls>"
   ],
   "background": {
-    "service_worker": "background.js"
+    "service_worker": "worker.js"
   },
   "content_scripts": [
     {
       "matches": [
-        "<all_urls>"
+        "https://www.youtube.com/*"
       ],
       "js": [
-        "page_network_observer.js"
-      ],
-      "all_frames": true,
-      "match_about_blank": true,
-      "run_at": "document_start",
-      "world": "MAIN"
-    },
-    {
-      "matches": [
-        "<all_urls>"
-      ],
-      "js": [
-        "player_bar.js",
-        "content.js"
-      ],
-      "all_frames": true,
-      "match_about_blank": true,
-      "run_at": "document_start"
+        "sites.js",
+        "youtube.js"
+      ]
     }
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Aurion Sniffer v3.4.0",
+    "default_title": "Aurion",
     "default_icon": {
       "16": "icon16.png",
       "32": "icon32.png",

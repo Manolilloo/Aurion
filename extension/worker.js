@@ -1,3 +1,8 @@
+importScripts("sites.js", "manifest_parser.js", "response_limits.js", "stream_classifier.js");
+
+// La misma que en manifest.json: así se nota si el navegador sigue usando el código de antes.
+const CODE_VERSION = '4.1.1';
+
 const tabMediaData = {};
 const processedTabUrls = {};
 // Direcciones que son parte de otro vídeo ya listado: variantes, pistas y redirecciones.
@@ -87,8 +92,6 @@ function resolveServerName(url, protocol = 'http', contentType = '') {
   if (protocol === 'hls' || classification.protocol === 'hls') return 'HLS STREAM';
   return classification.sourceLabel;
 }
-
-importScripts("manifest_parser.js", "response_limits.js", "stream_classifier.js");
 
 // fetch() no permite fijar Referer ni Origin: Chrome los descarta sin avisar. Se añaden con
 // una regla temporal que solo afecta a esta dirección y a las peticiones de la extensión.
@@ -309,7 +312,8 @@ async function addMediaEntry(tabId, entry) {
 
 async function registerDetectedStream(tabId, frameId, rawUrl, initiator = '', knownBytes = 0, isManifestHint = false, contentType = '', documentId = undefined) {
   if (tabId < 0 || shouldIgnoreMediaUrl(rawUrl, contentType)) return;
-  await mediaStateReady;
+  await sitesReady;
+  if (!siteTabs.has(tabId)) return;
 
   // Forzar master.m3u8 para desbloquear siempre la pista 1080p de máxima velocidad
   let effectiveUrl = rawUrl;
@@ -399,7 +403,8 @@ async function registerDetectedStream(tabId, frameId, rawUrl, initiator = '', kn
 
 // El vídeo de MEGA va cifrado y no pasa por la red como tal: se envía su reproductor.
 async function registerMegaEmbed(sender, rawUrl, resolution) {
-  await mediaStateReady;
+  await sitesReady;
+  if (!siteTabs.has(sender.tab.id)) return;
   const embed = new URL(String(rawUrl || ''));
   const page = new URL(sender.url);
   const isMegaHost = page.hostname === 'mega.nz' || page.hostname.endsWith('.mega.nz');
@@ -420,84 +425,73 @@ async function registerMegaEmbed(sender, rawUrl, resolution) {
 }
 
 // CAPA 1: Patrones directos en URL
-chrome.webRequest.onBeforeRequest.addListener(
-  (details) => {
-    const { url, tabId, frameId, initiator, type, documentId } = details;
-    if (tabId < 0 || DOCUMENT_REQUEST_TYPES.has(type) || shouldIgnoreMediaUrl(url)) return;
+function onRequest(details) {
+  const { url, tabId, frameId, initiator, type, documentId } = details;
+  if (isOtherTab(tabId) || DOCUMENT_REQUEST_TYPES.has(type) || shouldIgnoreMediaUrl(url)) return;
 
-    const classification = classifyStreamUrl(url);
-    const isLegacyManifest = VIDEO_STREAM_REGEX.test(url);
-    const isManifest = classification.isManifest || isLegacyManifest;
-    if (isManifest || classification.isVideoCandidate) {
-      registerDetectedStream(tabId, frameId, url, initiator, 0, isManifest, '', documentId);
-    }
-  },
-  { urls: ["<all_urls>"] }
-);
+  const classification = classifyStreamUrl(url);
+  const isManifest = classification.isManifest || VIDEO_STREAM_REGEX.test(url);
+  if (isManifest || classification.isVideoCandidate) {
+    registerDetectedStream(tabId, frameId, url, initiator, 0, isManifest, '', documentId);
+  }
+}
 
 // Una redirección es el mismo vídeo con otra dirección: se queda la definitiva.
-chrome.webRequest.onBeforeRedirect.addListener(
-  (details) => {
-    const { url, redirectUrl, tabId, type } = details;
-    if (tabId < 0 || DOCUMENT_REQUEST_TYPES.has(type) || url === redirectUrl) return;
+function onRedirect(details) {
+  const { url, redirectUrl, tabId, type } = details;
+  if (isOtherTab(tabId) || DOCUMENT_REQUEST_TYPES.has(type) || url === redirectUrl) return;
 
-    const aliases = redirectedFrom[tabId];
-    // Un vídeo puede empezar en una dirección que no lo parece: con "media" basta.
-    if (type !== 'media' && !processedTabUrls[tabId]?.has(url) && !aliases?.has(url)) return;
-    const origins = [url, ...(aliases?.get(url) || [])];
-    const map = redirectedFrom[tabId] ||= new Map();
-    if (map.size >= MAX_PROCESSED_URLS_PER_TAB) map.delete(map.keys().next().value);
-    map.set(redirectUrl, origins);
-  },
-  { urls: ["<all_urls>"] }
-);
+  const aliases = redirectedFrom[tabId];
+  // Un vídeo puede empezar en una dirección que no lo parece: con "media" basta.
+  if (type !== 'media' && !processedTabUrls[tabId]?.has(url) && !aliases?.has(url)) return;
+  const origins = [url, ...(aliases?.get(url) || [])];
+  const map = redirectedFrom[tabId] ||= new Map();
+  if (map.size >= MAX_PROCESSED_URLS_PER_TAB) map.delete(map.keys().next().value);
+  map.set(redirectUrl, origins);
+}
 
 // CAPA 2: Inspección de cabeceras MIME
-chrome.webRequest.onHeadersReceived.addListener(
-  (details) => {
-    const { url, tabId, frameId, initiator, responseHeaders, documentId } = details;
-    if (tabId < 0 || !responseHeaders) return;
+function onHeaders(details) {
+  const { url, tabId, frameId, initiator, responseHeaders, documentId } = details;
+  if (isOtherTab(tabId) || !responseHeaders) return;
 
-    let contentType = '';
-    let contentLength = 0;
+  let contentType = '';
+  let contentLength = 0;
 
-    for (const h of responseHeaders) {
-      const name = (h.name || '').toLowerCase();
-      if (name === 'content-type') contentType = (h.value || '').toLowerCase();
-      else if (name === 'content-length') contentLength = parseInt(h.value || '0', 10) || 0;
-      else if (name === 'content-range' && h.value && h.value.includes('/')) {
-        const total = parseInt(h.value.split('/').pop(), 10);
-        if (total > contentLength) contentLength = total;
-      }
+  for (const h of responseHeaders) {
+    const name = (h.name || '').toLowerCase();
+    if (name === 'content-type') contentType = (h.value || '').toLowerCase();
+    else if (name === 'content-length') contentLength = parseInt(h.value || '0', 10) || 0;
+    else if (name === 'content-range' && h.value && h.value.includes('/')) {
+      const total = parseInt(h.value.split('/').pop(), 10);
+      if (total > contentLength) contentLength = total;
     }
+  }
 
-    if (shouldIgnoreMediaUrl(url, contentType)) return;
+  if (shouldIgnoreMediaUrl(url, contentType)) return;
 
-    const classification = classifyStreamUrl(url, contentType);
-    const isVideoMime = contentType.startsWith('video/');
-    const isLargeBinaryVideo = (contentType === 'application/octet-stream' && contentLength > 10 * 1024 * 1024);
+  const classification = classifyStreamUrl(url, contentType);
+  const isVideoMime = contentType.startsWith('video/');
+  const isLargeBinaryVideo = (contentType === 'application/octet-stream' && contentLength > 10 * 1024 * 1024);
 
-    if (classification.isAudioOnly) return;
-    if (
-      classification.isManifest
-      || (classification.isVideoCandidate && isVideoMime && contentLength > 1500 * 1024)
-      || isLargeBinaryVideo
-    ) {
-      registerDetectedStream(
-        tabId,
-        frameId,
-        url,
-        initiator,
-        contentLength,
-        classification.isManifest,
-        contentType,
-        documentId
-      );
-    }
-  },
-  { urls: ["<all_urls>"] },
-  ["responseHeaders"]
-);
+  if (classification.isAudioOnly) return;
+  if (
+    classification.isManifest
+    || (classification.isVideoCandidate && isVideoMime && contentLength > 1500 * 1024)
+    || isLargeBinaryVideo
+  ) {
+    registerDetectedStream(
+      tabId,
+      frameId,
+      url,
+      initiator,
+      contentLength,
+      classification.isManifest,
+      contentType,
+      documentId
+    );
+  }
+}
 
 async function readFont(name) {
   if (!/^[a-z0-9-]+$/.test(String(name))) return '';
@@ -567,6 +561,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  // El panel de la barra del navegador enciende o apaga la web que se está viendo.
+  if (msg.type === 'AURION_SET_SITE' && sender.url?.startsWith(chrome.runtime.getURL(''))) {
+    setSite(msg.tabId, msg.host, msg.isOn === true).then(() => sendResponse({ ok: true }), () => sendResponse({ ok: false }));
+    return true;
+  }
+
+  if (msg.type === 'AURION_OPEN_YOUTUBE') {
+    openInAurion(msg.url).then(sendResponse);
+    return true;
+  }
+
   if (msg.type === 'AURION_REFRESH_MEDIA' && sender.tab) {
     refreshTabMedia(sender.tab.id).then((changed) => {
       if (changed) notifyTab(sender.tab.id);
@@ -597,13 +602,206 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return false;
 });
 
-chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
-  if (changeInfo.status === 'loading') forgetTab(tabId);
+// ========================================================
+// YOUTUBE: ABRIR EN AURION
+// ========================================================
+const YOUTUBE_PAGES = 'https://www.youtube.com/*';
+const YOUTUBE_LINKS = ['watch*', 'shorts/*', 'live/*', 'playlist*'].map((path) => `https://www.youtube.com/${path}`);
+
+async function openInAurion(rawUrl) {
+  const link = AurionSites.readYoutubeLink(rawUrl);
+  if (!link) return { ok: false };
+  try {
+    await postToAurion('/api/open_youtube', { url: link.url });
+    return { ok: true };
+  } catch (error) {
+    // Un Aurion abierto desde antes de actualizarse aún no conoce esta petición.
+    return { ok: false, offline: !error?.status, isOld: error?.status === 404 };
+  }
+}
+
+async function setYoutubeMenu() {
+  const { youtubeEnabled } = await chrome.storage.local.get(['youtubeEnabled']) || {};
+  await chrome.contextMenus.removeAll();
+  if (youtubeEnabled === false) return;
+  const title = 'Abrir en Aurion';
+  chrome.contextMenus.create({ id: 'youtube-link', title, contexts: ['link'], documentUrlPatterns: [YOUTUBE_PAGES], targetUrlPatterns: YOUTUBE_LINKS });
+  chrome.contextMenus.create({ id: 'youtube-page', title, contexts: ['page', 'video'], documentUrlPatterns: YOUTUBE_LINKS });
+}
+
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  const result = await openInAurion(info.linkUrl || info.pageUrl);
+  if (!result.ok && tab) chrome.tabs.sendMessage(tab.id, { type: 'AURION_YOUTUBE_RESULT', result }, { frameId: 0 }).catch(() => {});
 });
 
-chrome.tabs.onRemoved.addListener((tabId) => {
-  forgetTab(tabId);
+chrome.runtime.onInstalled.addListener(async () => {
+  setYoutubeMenu();
+  // Las pestañas de YouTube que ya estaban abiertas no vuelven a cargar los scripts solas.
+  const tabs = await chrome.tabs.query({ url: YOUTUBE_PAGES });
+  for (const tab of tabs) {
+    chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['sites.js', 'youtube.js'] }).catch(() => {});
+  }
 });
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.youtubeEnabled) setYoutubeMenu();
+});
+
+// ========================================================
+// SOLO EN LAS WEBS DE ANIME
+// ========================================================
+// Mientras no hay ninguna abierta, la extensión no escucha nada y Chrome la deja dormida.
+// Al despertar hay que apuntarse a los avisos enseguida, antes de saber qué pestañas hay:
+// si no, se perdería el que la ha despertado. Si luego no hace falta, se quitan.
+const siteTabs = new Set();
+let siteSettings = {};
+let areSitesKnown = false;
+let isWatching = false;
+
+const isOtherTab = (tabId) => tabId < 0 || (areSitesKnown && !siteTabs.has(tabId));
+
+const VIDEO_REQUESTS = { urls: ['<all_urls>'], types: ['media', 'xmlhttprequest', 'object', 'other'] };
+const WATCHED_EVENTS = [
+  [chrome.webRequest.onBeforeRequest, onRequest, VIDEO_REQUESTS],
+  [chrome.webRequest.onBeforeRedirect, onRedirect, VIDEO_REQUESTS],
+  [chrome.webRequest.onHeadersReceived, onHeaders,
+    { ...VIDEO_REQUESTS, types: [...VIDEO_REQUESTS.types, 'sub_frame'] }, ['responseHeaders']],
+  [chrome.webNavigation.onCommitted, onDocument],
+  [chrome.tabs.onUpdated, onTabUpdated],
+  [chrome.tabs.onRemoved, leaveTab]
+];
+
+function setWatching(isNeeded) {
+  if (isNeeded === isWatching) return;
+  isWatching = isNeeded;
+  for (const [event, listener, ...options] of WATCHED_EVENTS) {
+    if (isNeeded) event.addListener(listener, ...options);
+    else event.removeListener(listener);
+  }
+}
+
+function enterTab(tabId) {
+  siteTabs.add(tabId);
+  if (areSitesKnown) setWatching(true);
+}
+
+function leaveTab(tabId) {
+  if (areSitesKnown && !siteTabs.has(tabId)) return;
+  siteTabs.delete(tabId);
+  forgetTab(tabId);
+  if (areSitesKnown && !siteTabs.size) setWatching(false);
+}
+
+const isPage = (details) => details.frameId === 0 || details.frameType === 'outermost_frame';
+
+async function onSiteNavigation(details) {
+  if (!isPage(details)) return;
+  await sitesReady;
+  if (!AurionSites.isSiteUrl(details.url, siteSettings)) return;
+  enterTab(details.tabId);
+  sayHello();
+}
+
+// Los reproductores son de otras webs: se entra en los marcos de la pestaña, no en los de su dominio.
+async function onDocument(details) {
+  await sitesReady;
+  const { tabId, documentId, frameId, url } = details;
+  if (!isPage(details)) {
+    if (siteTabs.has(tabId)) injectInto(tabId, documentId, false);
+  } else if (AurionSites.isSiteUrl(url, siteSettings)) {
+    enterTab(tabId);
+    injectInto(tabId, documentId, true);
+  } else if (frameId === 0) {
+    leaveTab(tabId);
+  }
+}
+
+async function onTabUpdated(tabId, changeInfo) {
+  if (isOtherTab(tabId)) return;
+  if (changeInfo.status === 'loading') forgetTab(tabId);
+  if (changeInfo.status !== 'complete') return;
+  await sitesReady;
+  if (siteTabs.has(tabId)) fillMissingFrames(tabId);
+}
+
+async function injectInto(tabId, documentId, isTop) {
+  const target = { tabId, documentIds: [documentId] };
+  const files = isTop ? ['frame.js', 'player_bar.js', 'content.js'] : ['frame.js'];
+  await Promise.allSettled([
+    chrome.scripting.executeScript({ target, files: ['page_network_observer.js'], world: 'MAIN', injectImmediately: true }),
+    chrome.scripting.executeScript({ target, files, injectImmediately: true })
+  ]);
+}
+
+// Pestañas que ya estaban abiertas al instalarla, y marcos que llegaron mientras despertaba.
+async function fillMissingFrames(tabId) {
+  try {
+    const frames = await chrome.scripting.executeScript({
+      target: { tabId, allFrames: true },
+      func: () => globalThis.__aurionFrame === true,
+      injectImmediately: true
+    });
+    await Promise.all(frames.filter((frame) => !frame.result)
+      .map((frame) => injectInto(tabId, frame.documentId, frame.frameId === 0)));
+  } catch (_) {
+    // La pestaña se ha cerrado o está descargada: entrará al navegar.
+  }
+}
+
+async function findSiteTabs() {
+  siteSettings = await chrome.storage.local.get(['disabledHosts', 'customHosts']) || {};
+  const tabs = await chrome.tabs.query({});
+  const found = tabs.filter((tab) => AurionSites.isSiteUrl(tab.pendingUrl || tab.url, siteSettings));
+  return new Set(found.map((tab) => tab.id));
+}
+
+const onCustomSiteNavigation = (details) => onSiteNavigation(details);
+
+function listenToCustomSites() {
+  chrome.webNavigation.onBeforeNavigate.removeListener(onCustomSiteNavigation);
+  const url = (siteSettings.customHosts || []).map((host) => ({ hostSuffix: host }));
+  if (url.length) chrome.webNavigation.onBeforeNavigate.addListener(onCustomSiteNavigation, { url });
+}
+
+const sitesReady = (async () => {
+  try {
+    const [tabs] = await Promise.all([findSiteTabs(), mediaStateReady]);
+    tabs.forEach((tabId) => siteTabs.add(tabId));
+    listenToCustomSites();
+  } finally {
+    areSitesKnown = true;
+    setWatching(siteTabs.size > 0);
+  }
+  siteTabs.forEach(fillMissingFrames);
+})().catch(() => {});
+
+setWatching(true);
+chrome.webNavigation.onBeforeNavigate.addListener(onSiteNavigation, {
+  url: AurionSites.ANIME_SITES.map((name) => ({ hostContains: name }))
+});
+
+async function setSite(tabId, rawHost, isOn) {
+  await sitesReady;
+  const host = AurionSites.readHost(`https://${rawHost}`);
+  if (!host) throw new Error('Dirección no válida');
+  const without = (list) => (list || []).filter((known) => (
+    !AurionSites.isHostIn(host, [known]) && !AurionSites.isHostIn(AurionSites.readHost(`https://${known}`), [host])
+  ));
+  const next = { disabledHosts: without(siteSettings.disabledHosts), customHosts: without(siteSettings.customHosts) };
+  if (isOn && !AurionSites.isAnimeHost(host)) next.customHosts.push(host);
+  if (!isOn && AurionSites.isAnimeHost(host)) next.disabledHosts.push(host);
+  await chrome.storage.local.set(next);
+
+  const tabs = await findSiteTabs();
+  listenToCustomSites();
+  for (const id of [...siteTabs].filter((known) => !tabs.has(known))) {
+    leaveTab(id);
+    chrome.tabs.sendMessage(id, { type: 'AURION_MEDIA_DETECTED', media: null }, { frameId: 0 }).catch(() => {});
+  }
+  tabs.forEach(enterTab);
+  // Lo que ya ha pedido la página no se vio pasar: se empieza de nuevo.
+  if (isOn && Number.isInteger(tabId)) await chrome.tabs.reload(tabId);
+}
 
 // ========================================================
 // SALUDO A AURION
@@ -612,6 +810,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
 const HELLO_PERIOD_MS = 60 * 1000;
 const HELLO_KEY = 'aurionHelloAt';
 const RELOADED_KEY = 'aurionReloadedFor';
+const REFRESHED_KEY = 'aurionRefreshedFor';
 
 function readBrowserKey() {
   const agent = navigator.userAgent || '';
@@ -625,14 +824,27 @@ function readBrowserKey() {
   return 'chromium';
 }
 
+// Si la carpeta cambia con el navegador cerrado, al abrirlo lee el manifiesto y las páginas nuevas,
+// pero sigue ejecutando este archivo tal como lo guardó. Recargarse lo arregla; una vez por versión.
+async function leaveOldCode(version) {
+  if (version === CODE_VERSION) return false;
+  const { [REFRESHED_KEY]: tried } = await chrome.storage.local.get([REFRESHED_KEY]) || {};
+  if (tried === version) return false;
+  await chrome.storage.local.set({ [REFRESHED_KEY]: version });
+  chrome.runtime.reload();
+  return true;
+}
+
 async function sayHello({ isNew = false } = {}) {
   try {
     const { version } = chrome.runtime.getManifest();
+    if (await leaveOldCode(version)) return;
     const { [HELLO_KEY]: last = 0 } = await chrome.storage.session.get(HELLO_KEY) || {};
     if (!isNew && Date.now() - last < HELLO_PERIOD_MS) return;
     await chrome.storage.session.set({ [HELLO_KEY]: Date.now() });
 
     const response = await postToAurion('/api/hello', { browser: readBrowserKey(), version, is_new: isNew });
+    retryCookieClear();
     const { extension_version: latest } = await response.json();
     if (typeof latest !== 'string' || !latest || latest === version) return;
 
@@ -648,9 +860,6 @@ async function sayHello({ isNew = false } = {}) {
 }
 
 chrome.runtime.onInstalled.addListener((details) => sayHello({ isNew: details?.reason === 'install' }));
-chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
-  if (changeInfo.status === 'complete') sayHello();
-});
 sayHello();
 
 // ========================================================
@@ -658,6 +867,7 @@ sayHello();
 // ========================================================
 const COOKIE_SYNC_ALARM = "aurion-youtube-cookie-sync";
 const COOKIE_SYNC_PERIOD_MINUTES = 3;
+const COOKIE_CLEAR_KEY = 'youtubeCookieClearPending';
 let cookieSyncInProgress = false;
 
 async function postToAurion(path, payload) {
@@ -727,9 +937,16 @@ async function syncYoutubeCookiesToAurion() {
 async function clearYoutubeCookiesFromAurion() {
   try {
     await postToAurion('/api/clear_cookies', { clear: true });
+    await chrome.storage.local.set({ [COOKIE_CLEAR_KEY]: false });
   } catch (_) {
-    // Si Aurion está cerrado, el archivo local no se puede borrar en este momento.
+    // Aurion está cerrado: se borra la próxima vez que conteste.
+    chrome.storage.local.set({ [COOKIE_CLEAR_KEY]: true }).catch(() => {});
   }
+}
+
+async function retryCookieClear() {
+  const prefs = await chrome.storage.local.get([COOKIE_CLEAR_KEY, 'youtubeCookieSyncEnabled']);
+  if (prefs[COOKIE_CLEAR_KEY] && prefs.youtubeCookieSyncEnabled !== true) clearYoutubeCookiesFromAurion();
 }
 
 function configureCookieSyncAlarm(enabled) {
@@ -771,17 +988,7 @@ chrome.storage.onChanged.addListener((changes, areaName) => {
 
 // Al cargar el service worker, recuperar la preferencia y restaurar la alarma.
 chrome.storage.local.get(["youtubeCookieSyncEnabled"], (prefs) => {
-  if (prefs.youtubeCookieSyncEnabled === true) {
-    configureCookieSyncAlarm(true);
-    syncYoutubeCookiesToAurion();
-  } else {
-    configureCookieSyncAlarm(false);
-    clearYoutubeCookiesFromAurion();
-  }
-});
-
-chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  if (changeInfo.status === 'complete' && tab?.url) {
-    syncYoutubeCookiesToAurion();
-  }
+  if (prefs.youtubeCookieSyncEnabled !== true) return;
+  configureCookieSyncAlarm(true);
+  syncYoutubeCookiesToAurion();
 });

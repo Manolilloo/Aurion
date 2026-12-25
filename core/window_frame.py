@@ -23,6 +23,7 @@ _MONITOR_DEFAULTTONEAREST = 2
 _VK_LBUTTON = 0x01
 _VK_RBUTTON = 0x02
 _SM_SWAPBUTTON = 23
+_SW_RESTORE = 9
 
 
 def resized_rect(rect, edge, dx, dy, min_size):
@@ -379,6 +380,27 @@ class Companion:
 
         run_on_ui(form, change)
         return True
+
+
+def bring_to_front(window):
+    """Pone la ventana delante de las demás con el tamaño que tenía, aunque estuviera minimizada."""
+    form = getattr(window, "native", None)
+    if form is None or sys.platform != "win32":
+        return False
+
+    def change():
+        user32 = ctypes.windll.user32
+        hwnd = wintypes.HWND(form.Handle.ToInt64())
+        if user32.IsIconic(hwnd):
+            user32.ShowWindow(hwnd, _SW_RESTORE)
+        # Windows no deja que un programa de fondo se cuele delante: encima de todo un instante, sí
+        is_top_most = form.TopMost
+        form.TopMost = True
+        form.TopMost = is_top_most
+        form.Activate()
+
+    run_on_ui(form, change)
+    return True
 
 
 def drag_path_out(window, path):

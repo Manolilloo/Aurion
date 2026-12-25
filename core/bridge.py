@@ -37,9 +37,9 @@ from .secure_storage import write_protected_file
 from .anime_catalog import AnimeCatalog
 from .anime_discover import AnimeDiscover
 from .youtube_catalog import YouTubeError, list_id_from, video_id_from
-from .window_frame import Companion, WindowMover, apply_zoom, drag_path_out, follow_mouse_resize, save_memory
+from .window_frame import Companion, WindowMover, apply_zoom, bring_to_front, drag_path_out, follow_mouse_resize, save_memory
 
-APP_VERSION = "2.1.0"
+APP_VERSION = "2.1.1"
 SECTIONS = ("anime", "youtube")
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _LEGACY_CONFIG_FILE = os.path.join(_PROJECT_ROOT, "config.json")
@@ -51,6 +51,7 @@ class AurionHTTPHandler(BaseHTTPRequestHandler):
 
     MAX_BODY_BYTES = 512 * 1024
     ALLOWED_HOSTS = {"127.0.0.1:6800", "localhost:6800"}
+    EXTENSION_ONLY = {"/api/hello", "/api/open_youtube", "/api/sync_cookies", "/api/clear_cookies"}
     MAX_DISCARD_BYTES = 8 * 1024 * 1024
     MAX_DISCARD_SECONDS = 2
 
@@ -163,13 +164,12 @@ class AurionHTTPHandler(BaseHTTPRequestHandler):
         origin = self._trusted_request_origin()
         if not origin:
             return
-        if self.path not in {"/api/enqueue", "/api/hello", "/api/sync_cookies", "/api/clear_cookies"}:
+        if self.path not in {"/api/enqueue", *self.EXTENSION_ONLY}:
             self._send_json(404, {"status": "error"}, origin)
             return
 
-        # La sincronización de cookies solo debe proceder de la extensión.
         # Las páginas de los portales multimedia únicamente necesitan /api/enqueue.
-        if self.path in {"/api/hello", "/api/sync_cookies", "/api/clear_cookies"} and not is_trusted_extension_origin(origin):
+        if self.path in self.EXTENSION_ONLY and not is_trusted_extension_origin(origin):
             self._send_json(403, {"status": "error", "message": "Operación reservada a la extensión"}, origin)
             return
 
@@ -194,6 +194,14 @@ class AurionHTTPHandler(BaseHTTPRequestHandler):
                 self._send_json(400, {"status": "error", "message": "Saludo inválido"}, origin)
                 return
             self._send_json(200, {"status": "ok", "extension_version": bridge.bundled_extension_version()}, origin)
+            return
+
+        if self.path == "/api/open_youtube":
+            bridge = getattr(self.server, "bridge_instance", None)
+            if not bridge or not bridge.on_open_youtube(data):
+                self._send_json(400, {"status": "error", "message": "Enlace de YouTube inválido"}, origin)
+                return
+            self._send_json(200, {"status": "ok"}, origin)
             return
 
         if self.path == "/api/clear_cookies":
@@ -1215,6 +1223,22 @@ class AurionBridge:
         if self._window:
             message = json.dumps({**link, 'latest': self.bundled_extension_version()})
             self._window.evaluate_js(f'window.onExtensionHello && window.onExtensionHello({message});')
+        return True
+
+    def on_open_youtube(self, data):
+        """Pone Aurion delante y abre en su sección el vídeo o la lista que se estaba viendo."""
+        url = data.get("url")
+        if not self._window or not isinstance(url, str) or not is_trusted_youtube_url(url):
+            return False
+        link = self.search_youtube(url)
+        if link.get("open") not in {"video", "playlist"}:
+            return False
+        try:
+            self._window.evaluate_js(f"window.onYouTubeLink && window.onYouTubeLink({json.dumps(link)});")
+            bring_to_front(self._window)
+        except Exception as exc:
+            print(f"[Core] No se pudo abrir el enlace de YouTube: {exc}")
+            return False
         return True
 
     def get_extension_setup(self):

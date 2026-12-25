@@ -2,58 +2,45 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
+  <title>Aurion</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <div class="popup-container">
-    <!-- CABECERA COMPACTA -->
-    <div class="header">
-      <div class="brand">
-        <span class="status-orb"></span>
-        <span class="brand-title">AURION</span>
-        <span class="brand-tag">SNIFFER</span>
-      </div>
-      <div class="status-pill" id="host-badge">ACTIVO</div>
-    </div>
+  <header>
+    <span class="mark">Aurion</span>
+    <p class="where"><b id="site-domain">Esta página</b><span id="site-state" role="status"></span></p>
+    <button id="btn-toggle-site" class="switch" type="button" role="switch" aria-checked="false" aria-labelledby="site-domain site-state" hidden><i></i></button>
+  </header>
 
-    <!-- TARJETA DEL SITIO ACTUAL -->
-    <div class="hud-box">
-      <div class="hud-box-header">
-        <span class="hud-label">DOMINIO ACTUAL</span>
-        <span class="hud-mini-chip">MONITOR</span>
-      </div>
-      <div class="hud-domain" id="site-domain">...</div>
-      <button class="hud-btn-action" id="btn-toggle-site">Silenciar en este sitio</button>
-    </div>
+  <main>
+    <section id="videos" hidden>
+      <h2>Vídeos de esta página</h2>
+      <ul id="detected-streams-list"></ul>
+      <p id="videos-empty">Dale al play y la barra saldrá debajo del vídeo.</p>
+    </section>
 
-    <!-- TRANSMISIONES DETECTADAS EN LA PESTAÑA -->
-    <div class="hud-box">
-      <div class="hud-box-header">
-        <span class="hud-label">TRANSMISIONES ENCONTRADAS</span>
-        <span class="hud-mini-chip" id="streams-count">0</span>
-      </div>
-      <div class="blocked-list" id="detected-streams-list">
-        <div style="font-size: 9.5px; color: #64748b; padding: 4px 0;">Buscando transmisiones...</div>
-      </div>
-    </div>
+    <button id="btn-open-youtube" class="use" type="button" hidden>Abrir en Aurion</button>
+    <button id="btn-use-site" class="use" type="button" hidden>Usar Aurion aquí</button>
+    <p id="site-note" class="note" hidden></p>
 
-    <!-- SINCRONIZACIÓN DE SESIÓN OPCIONAL -->
-    <div class="hud-box" style="padding: 10px 12px;">
-      <label for="cookie-sync-toggle" style="display:flex; align-items:center; gap:8px; color:#e2e8f0; font-size:10px; font-weight:800; cursor:pointer;">
-        <input id="cookie-sync-toggle" type="checkbox" style="accent-color:#00ffaa;">
-        SINCRONIZAR SESIÓN DE YOUTUBE
-      </label>
-      <div id="cookie-sync-status" style="margin:6px 0 0 22px; color:#94a3b8; font-size:9px; line-height:1.4;">
-        Desactivado por defecto. Solo se transfieren cookies si lo activas.
-      </div>
-    </div>
+    <section>
+      <h2>Tus webs de anime</h2>
+      <ul id="sites-list"></ul>
+    </section>
 
-    <!-- BOTÓN DE FORZAR TRANSMISIÓN -->
-    <button class="btn-god-popup" id="btn-send-manual">
-      <span>ENVIAR STREAM PRINCIPAL ⚡</span>
-    </button>
-  </div>
+    <label class="option">
+      <input id="youtube-toggle" type="checkbox">
+      <span><b>Aurion en YouTube</b><span>Un botón junto a «Compartir» y «Abrir en Aurion» con el clic derecho.</span></span>
+    </label>
 
+    <label class="option">
+      <input id="cookie-sync-toggle" type="checkbox">
+      <span><b>Usar mi sesión de YouTube</b><span id="cookie-sync-status"></span></span>
+    </label>
+  </main>
+
+  <script src="sites.js"></script>
+  <script src="player_bar.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>
