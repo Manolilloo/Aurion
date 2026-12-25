@@ -80,15 +80,16 @@
   let notice = null;
   let noticeTimer = 0;
 
-  function say(text) {
-    clearTimeout(noticeTimer);
-    notice?.remove();
+  const hush = () => { clearTimeout(noticeTimer); notice?.remove(); };
+
+  function say(text, stays = false) {
+    hush();
     const line = document.createElement('p');
     line.setAttribute('role', 'status');
     line.textContent = text;
     notice = build('aurion-notice', line);
     (document.fullscreenElement || document.body).append(notice);
-    noticeTimer = setTimeout(() => notice.remove(), NOTICE_MS);
+    if (!stays) noticeTimer = setTimeout(hush, NOTICE_MS);
   }
 
   function explain(result) {
@@ -111,6 +112,7 @@
     } catch (_) {}
     node.setAttribute('aria-busy', 'false');
     if (!result?.ok) return say(explain(result));
+    hush();
     node.querySelector('svg').replaceWith(drawIcon(DONE));
     setTimeout(() => node.querySelector('svg').replaceWith(drawIcon(DOWNLOAD)), 2000);
   }
@@ -172,7 +174,8 @@
   }
 
   chrome.runtime.onMessage.addListener((msg) => {
-    if (msg?.type === 'AURION_YOUTUBE_RESULT') say(explain(msg.result));
+    if (msg?.type === 'AURION_OPENING') say('Abriendo Aurion…', true);
+    if (msg?.type === 'AURION_YOUTUBE_RESULT') msg.result?.ok ? hush() : say(explain(msg.result));
     return false;
   });
   chrome.storage.onChanged.addListener((changes, area) => {

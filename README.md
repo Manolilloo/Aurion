@@ -68,6 +68,8 @@ Solo actúa en AnimeFLV, JKAnime, Monoschinos, TioAnime y VerAnime. En el resto 
 
 En YouTube pone un botón **Aurion** junto a «Me gusta» y «Compartir». Al pulsarlo, Aurion se pone delante con ese vídeo abierto para que elijas la calidad. También puedes hacer clic derecho en cualquier miniatura y elegir **Abrir en Aurion**.
 
+Si Aurion está cerrado, la extensión lo abre y le entrega lo que hayas pulsado. Solo ocurre cuando pulsas tú, y hace falta haber abierto Aurion una vez.
+
 Funciona en Chrome, Brave, Edge y otros navegadores basados en Chromium. Aurion te guía para ponerla:
 
 1. Pulsa el botón de la **pieza de puzle**, arriba a la derecha, y elige tu navegador.

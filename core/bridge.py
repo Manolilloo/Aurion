@@ -39,7 +39,7 @@ from .anime_discover import AnimeDiscover
 from .youtube_catalog import YouTubeError, list_id_from, video_id_from
 from .window_frame import Companion, WindowMover, apply_zoom, bring_to_front, drag_path_out, follow_mouse_resize, save_memory
 
-APP_VERSION = "2.1.1"
+APP_VERSION = "2.1.2"
 SECTIONS = ("anime", "youtube")
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _LEGACY_CONFIG_FILE = os.path.join(_PROJECT_ROOT, "config.json")
@@ -52,6 +52,7 @@ class AurionHTTPHandler(BaseHTTPRequestHandler):
     MAX_BODY_BYTES = 512 * 1024
     ALLOWED_HOSTS = {"127.0.0.1:6800", "localhost:6800"}
     EXTENSION_ONLY = {"/api/hello", "/api/open_youtube", "/api/sync_cookies", "/api/clear_cookies"}
+    FOR_THE_WINDOW = {"/api/enqueue", "/api/open_youtube"}
     MAX_DISCARD_BYTES = 8 * 1024 * 1024
     MAX_DISCARD_SECONDS = 2
 
@@ -180,6 +181,13 @@ class AurionHTTPHandler(BaseHTTPRequestHandler):
             self._send_json(400, {"status": "error", "message": "Se esperaba un objeto JSON"}, origin)
             return
 
+        # Recién abierto, la ventana aún no sabe recibir enlaces: la extensión insiste hasta que sí.
+        if self.path in self.FOR_THE_WINDOW:
+            bridge = getattr(self.server, "bridge_instance", None)
+            if bridge and not bridge.can_receive_links():
+                self._send_json(503, {"status": "starting"}, origin)
+                return
+
         if self.path == "/api/enqueue":
             bridge = getattr(self.server, "bridge_instance", None)
             if not bridge or not bridge.on_extension_link(data):
@@ -257,6 +265,9 @@ class AurionBridge:
         self._discover = AnimeDiscover(get_app_data_file("anime_discover.json"))
         self._mover = WindowMover()
         self._companion = Companion()
+        self._opened_at = time.monotonic()
+        self._is_interface_ready = False
+        self._came_from_browser = False
         self._extension_links = {}  # navegadores cuya extensión ha saludado en esta sesión
         self.db = AurionDatabase()
         self.downloader = AurionDownloader(self)
@@ -1113,9 +1124,17 @@ class AurionBridge:
         threading.Timer(0.1, self.close_app).start()  # primero se contesta a la interfaz
         return True
 
+    def can_receive_links(self):
+        """False mientras la ventana se abre. Si no avisa en 20 segundos, se intenta igualmente."""
+        return self._is_interface_ready or time.monotonic() - self._opened_at > 20
+
     def on_interface_ready(self):
         """La interfaz ya se ve. Tras un reinicio, además, recupera la ventana maximizada."""
         self.updater.mark_alive()
+        self._is_interface_ready = True
+        if self._came_from_browser and self._window:
+            self._came_from_browser = False
+            bring_to_front(self._window)
         if self._starts_maximized and self._window:
             self._starts_maximized = False
             self._window.maximize()

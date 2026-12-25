@@ -70,27 +70,35 @@ document.addEventListener('DOMContentLoaded', async () => {
     }
   }
 
+  /** Lo envía el servicio de la extensión: así llega aunque este panel se cierre mientras Aurion se abre. */
+  async function ask(message, onOpening) {
+    const listen = (msg) => { if (msg?.type === 'AURION_OPENING') onOpening(); };
+    chrome.runtime.onMessage.addListener(listen);
+    try {
+      return await chrome.runtime.sendMessage(message);
+    } catch (_) {
+      return { ok: false };
+    } finally {
+      chrome.runtime.onMessage.removeListener(listen);
+    }
+  }
+
   async function send(media, button) {
     button.disabled = true;
     button.textContent = 'Enviando';
-    try {
-      const response = await fetch('http://127.0.0.1:6800/api/enqueue', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          page_title: await getPageTitle(),
-          page_url: media.pageUrl || tab.url,
-          stream_url: media.url,
-          protocol: media.protocol || 'http',
-          resolution: media.resolution || 'Auto',
-          bytes: media.bytes || 0
-        })
-      });
-      button.textContent = response.ok ? 'Enviado' : 'No vale';
-    } catch (_) {
-      button.textContent = 'Abre Aurion';
-      button.disabled = false;
-    }
+    const result = await ask({
+      type: 'AURION_ENQUEUE',
+      payload: {
+        page_title: await getPageTitle(),
+        page_url: media.pageUrl || tab.url,
+        stream_url: media.url,
+        protocol: media.protocol || 'http',
+        resolution: media.resolution || 'Auto',
+        bytes: media.bytes || 0
+      }
+    }, () => { button.textContent = 'Abriendo'; });
+    button.textContent = result?.ok ? 'Enviado' : result?.offline ? 'Abre Aurion' : 'No vale';
+    button.disabled = !result?.offline;
   }
 
   async function showVideos() {
@@ -114,7 +122,9 @@ document.addEventListener('DOMContentLoaded', async () => {
     const button = $('btn-open-youtube');
     button.hidden = !link;
     button.addEventListener('click', async () => {
-      const result = await chrome.runtime.sendMessage({ type: 'AURION_OPEN_YOUTUBE', url: link.url });
+      button.disabled = true;
+      const result = await ask({ type: 'AURION_OPEN_YOUTUBE', url: link.url }, () => { button.textContent = 'Abriendo Aurion'; });
+      button.disabled = false;
       if (result?.ok) window.close();
       else button.textContent = result?.offline ? 'Abre Aurion y prueba otra vez' : 'Reinicia Aurion y prueba otra vez';
     });
