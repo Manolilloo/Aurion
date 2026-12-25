@@ -1,5 +1,5 @@
 #define MyAppName "Aurion"
-#define MyAppVersion "2.1.0"
+#define MyAppVersion "2.1.1"
 #define MyAppPublisher "Aurion Project"
 #define MyAppExeName "Aurion.exe"
 
@@ -49,6 +49,7 @@ Name: "extdesktopicon"; Description: "Crear acceso directo a la carpeta de la Ex
 Type: filesandordirs; Name: "{app}\_internal\frontend"
 Type: filesandordirs; Name: "{app}\_internal\core"
 Type: filesandordirs; Name: "{app}\_internal\extension"
+Type: files; Name: "{app}\extension\background.js"
 
 [Files]
 Source: "dist\Aurion\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
