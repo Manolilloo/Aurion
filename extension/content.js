@@ -353,6 +353,11 @@
     if (msg.type === 'AURION_MEDIA_DETECTED') {
       if (msg.media) showMedia(msg.media, msg.mediaList || []);
       else clearMedia();
+    } else if (msg.type === 'AURION_OPENING') {
+      if (delivery.state === 'sending') {
+        delivery = { ...delivery, message: 'Abriendo Aurion' };
+        renderBar();
+      }
     } else if (msg.type === 'AURION_CLEAN_TITLE') {
       sendResponse({ title: getCleanMediaTitle() });
     }

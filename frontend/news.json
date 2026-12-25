@@ -1,5 +1,17 @@
 [
 {
+  "version": "2.1.2",
+  "date": "2026-12-25",
+  "title": "La extensión abre Aurion por ti.",
+  "items": [
+    {
+      "kind": "new",
+      "title": "Aurion se abre solo",
+      "text": "Si está cerrado cuando le mandas un vídeo de YouTube o un episodio, la extensión lo abre y se lo entrega."
+    }
+  ]
+},
+{
   "version": "2.1.1",
   "date": "2026-12-25",
   "title": "De YouTube a Aurion con un clic.",

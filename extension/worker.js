@@ -1,7 +1,7 @@
 importScripts("sites.js", "manifest_parser.js", "response_limits.js", "stream_classifier.js");
 
 // La misma que en manifest.json: así se nota si el navegador sigue usando el código de antes.
-const CODE_VERSION = '4.1.1';
+const CODE_VERSION = '4.2.0';
 
 const tabMediaData = {};
 const processedTabUrls = {};
@@ -535,12 +535,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.type === 'AURION_ENQUEUE') {
     const payload = msg.payload;
-    if (!sender.tab || !payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    const isOurs = sender.tab || sender.url?.startsWith(chrome.runtime.getURL(''));
+    if (!isOurs || !payload || typeof payload !== 'object' || Array.isArray(payload)) {
       sendResponse({ ok: false, error: 'Datos de descarga no válidos' });
       return false;
     }
 
-    postToAurion('/api/enqueue', payload).then(
+    deliverToAurion('/api/enqueue', payload, sender.tab?.id).then(
       () => sendResponse({ ok: true }),
       (error) => sendResponse({
         ok: false,
@@ -568,7 +569,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
 
   if (msg.type === 'AURION_OPEN_YOUTUBE') {
-    openInAurion(msg.url).then(sendResponse);
+    openInAurion(msg.url, sender.tab?.id).then(sendResponse);
     return true;
   }
 
@@ -608,11 +609,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 const YOUTUBE_PAGES = 'https://www.youtube.com/*';
 const YOUTUBE_LINKS = ['watch*', 'shorts/*', 'live/*', 'playlist*'].map((path) => `https://www.youtube.com/${path}`);
 
-async function openInAurion(rawUrl) {
+async function openInAurion(rawUrl, tabId) {
   const link = AurionSites.readYoutubeLink(rawUrl);
   if (!link) return { ok: false };
   try {
-    await postToAurion('/api/open_youtube', { url: link.url });
+    await deliverToAurion('/api/open_youtube', { url: link.url }, tabId);
     return { ok: true };
   } catch (error) {
     // Un Aurion abierto desde antes de actualizarse aún no conoce esta petición.
@@ -630,8 +631,8 @@ async function setYoutubeMenu() {
 }
 
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
-  const result = await openInAurion(info.linkUrl || info.pageUrl);
-  if (!result.ok && tab) chrome.tabs.sendMessage(tab.id, { type: 'AURION_YOUTUBE_RESULT', result }, { frameId: 0 }).catch(() => {});
+  const result = await openInAurion(info.linkUrl || info.pageUrl, tab?.id);
+  if (tab) chrome.tabs.sendMessage(tab.id, { type: 'AURION_YOUTUBE_RESULT', result }, { frameId: 0 }).catch(() => {});
 });
 
 chrome.runtime.onInstalled.addListener(async () => {
@@ -801,6 +802,62 @@ async function setSite(tabId, rawHost, isOn) {
   tabs.forEach(enterTab);
   // Lo que ya ha pedido la página no se vio pasar: se empieza de nuevo.
   if (isOn && Number.isInteger(tabId)) await chrome.tabs.reload(tabId);
+}
+
+// ========================================================
+// ABRIR AURION SI ESTÁ CERRADO
+// ========================================================
+// Solo cuando alguien pulsa para enviarle algo. El navegador arranca el programa que Aurion
+// dejó apuntado, y el envío se repite hasta que la ventana puede recibirlo.
+const APP_HOST = 'com.manolilloo.aurion';
+const OPENING_LIMIT_MS = 25 * 1000;
+const OPENING_RETRY_MS = 400;
+let openedAt = 0;
+
+const isClosed = (error) => !error?.status && error?.name !== 'AbortError';
+const isStarting = (error) => error?.status === 503;
+
+async function startAurion() {
+  if (Date.now() - openedAt < OPENING_LIMIT_MS) return true;
+  openedAt = Date.now();
+  try {
+    const reply = await chrome.runtime.sendNativeMessage(APP_HOST, { open: true });
+    if (reply?.ok) return true;
+  } catch (_) {
+    // Ese Aurion aún no se ha apuntado: hay que abrirlo a mano una vez.
+  }
+  openedAt = 0;
+  return false;
+}
+
+function tellOpening(tabId) {
+  const message = { type: 'AURION_OPENING' };
+  const told = Number.isInteger(tabId) ? chrome.tabs.sendMessage(tabId, message, { frameId: 0 }) : chrome.runtime.sendMessage(message);
+  told.catch(() => {});
+}
+
+async function deliverToAurion(path, payload, tabId) {
+  try {
+    return await postToAurion(path, payload);
+  } catch (error) {
+    if (!isClosed(error) && !isStarting(error)) throw error;
+    tellOpening(tabId);
+    if (isClosed(error) && !await startAurion()) throw error;
+  }
+
+  const deadline = Date.now() + OPENING_LIMIT_MS;
+  while (true) {
+    await new Promise((resolve) => setTimeout(resolve, OPENING_RETRY_MS));
+    try {
+      const response = await postToAurion(path, payload);
+      openedAt = 0;
+      return response;
+    } catch (error) {
+      if ((isClosed(error) || isStarting(error)) && Date.now() < deadline) continue;
+      openedAt = 0;
+      throw error;
+    }
+  }
 }
 
 // ========================================================
