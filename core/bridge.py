@@ -25,6 +25,8 @@ from .openings import fetch_audio_chunk, fetch_openings
 from .palette import cover_palette
 from .paths import get_app_data_dir, get_app_data_file
 from .validation import (
+    browser_language,
+    browser_user_agent,
     is_allowed_local_api_origin,
     is_http_url,
     is_safe_task_id,
@@ -32,14 +34,18 @@ from .validation import (
     sanitize_path_component,
     is_trusted_youtube_url,
 )
+from .mirrors import known_players, names_of
+from .stream_links import may_be_video
 from .updater import Updater, parse_version
 from .secure_storage import write_protected_file
 from .anime_catalog import AnimeCatalog
+from .episode_places import LIKELY, MAX_EPISODES, chosen_entries, entry_of_page, likeness, names_of as entry_names, place, place_from, place_in_show, read_layout, show_of_page
+from .season_guide import MIN_EPISODES
 from .anime_discover import AnimeDiscover
 from .youtube_catalog import YouTubeError, list_id_from, video_id_from
-from .window_frame import Companion, WindowMover, apply_zoom, bring_to_front, drag_path_out, follow_mouse_resize, save_memory
+from .window_frame import Companion, WindowMover, apply_zoom, bring_to_front, drag_path_out, flash_taskbar, follow_mouse_resize, save_memory
 
-APP_VERSION = "2.1.2"
+APP_VERSION = "2.12.1"
 SECTIONS = ("anime", "youtube")
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _LEGACY_CONFIG_FILE = os.path.join(_PROJECT_ROOT, "config.json")
@@ -51,7 +57,7 @@ class AurionHTTPHandler(BaseHTTPRequestHandler):
 
     MAX_BODY_BYTES = 512 * 1024
     ALLOWED_HOSTS = {"127.0.0.1:6800", "localhost:6800"}
-    EXTENSION_ONLY = {"/api/hello", "/api/open_youtube", "/api/sync_cookies", "/api/clear_cookies"}
+    EXTENSION_ONLY = {"/api/hello", "/api/open_youtube", "/api/seasons", "/api/sync_cookies", "/api/clear_cookies"}
     FOR_THE_WINDOW = {"/api/enqueue", "/api/open_youtube"}
     MAX_DISCARD_BYTES = 8 * 1024 * 1024
     MAX_DISCARD_SECONDS = 2
@@ -190,7 +196,9 @@ class AurionHTTPHandler(BaseHTTPRequestHandler):
 
         if self.path == "/api/enqueue":
             bridge = getattr(self.server, "bridge_instance", None)
-            if not bridge or not bridge.on_extension_link(data):
+            if not data.get("accept_language") and self.headers.get("Accept-Language"):
+                data["accept_language"] = self.headers["Accept-Language"]
+            if not bridge or not bridge.on_extension_link(data, self.headers.get("User-Agent")):
                 self._send_json(400, {"status": "error", "message": "Transmisión inválida o aplicación no preparada"}, origin)
                 return
             self._send_json(200, {"status": "ok"}, origin)
@@ -202,6 +210,12 @@ class AurionHTTPHandler(BaseHTTPRequestHandler):
                 self._send_json(400, {"status": "error", "message": "Saludo inválido"}, origin)
                 return
             self._send_json(200, {"status": "ok", "extension_version": bridge.bundled_extension_version()}, origin)
+            return
+
+        if self.path == "/api/seasons":
+            bridge = getattr(self.server, "bridge_instance", None)
+            guide = bridge.guide_page(data) if bridge else None
+            self._send_json(200, {"status": "ok" if guide else "unknown", **(guide or {})}, origin)
             return
 
         if self.path == "/api/open_youtube":
@@ -356,15 +370,17 @@ class AurionBridge:
             print(f"[Core] Error cerrando el servidor local: {exc}")
             return False
 
-    def on_extension_link(self, data):
+    def on_extension_link(self, data, user_agent=None):
         """Valida y envía una transmisión de la extensión al frontend."""
         if not isinstance(data, dict):
             return False
 
-        stream_url = data.get("stream_url") or data.get("page_url")
+        # Sin dirección de vídeo no hay nada que bajar: la de la página no la sustituye
+        stream_url = data.get("stream_url")
         page_url = data.get("page_url") or stream_url
-        if not is_http_url(stream_url) or not is_http_url(page_url):
+        if not is_http_url(stream_url) or not is_http_url(page_url) or not may_be_video(stream_url):
             return False
+        player_url = data.get("player_url")
 
         page_title = data.get("page_title")
         if not isinstance(page_title, str):
@@ -395,6 +411,7 @@ class AurionBridge:
         except (TypeError, ValueError, OverflowError):
             size_bytes = 0
 
+        web_url = str(data.get("web_url") or "")[:8192]
         safe_data = {
             "page_title": page_title,
             "page_url": page_url,
@@ -402,7 +419,20 @@ class AurionBridge:
             "protocol": stream_protocol,
             "resolution": resolution,
             "bytes": size_bytes,
+            "user_agent": browser_user_agent(user_agent),
+            "accept_language": browser_language(data.get("accept_language")),
+            "player_url": player_url if is_http_url(player_url) else "",
+            "best_quality": data.get("best_quality") is True,
+            "audio": re.sub(r"[^\w ()-]", "", str(data.get("audio") or ""))[:30],
+            "mirrors": known_players(data.get("players"), 2 if data.get("best_quality") is True else 1),
+            "series": self._web_series(data.get("series")),
+            "web_url": web_url if is_http_url(web_url) else "",
+            "by_hand": data.get("by_hand") is True,     # también está en Filemoon, que pide un clic del usuario
         }
+        safe_data["sources"] = names_of({
+            "url": stream_url, "pageUrl": page_url, "playerUrl": safe_data["player_url"], "mirrors": safe_data["mirrors"],
+            "best": safe_data["best_quality"],
+        })
         if not self._window:
             return False
         try:
@@ -414,6 +444,23 @@ class AurionBridge:
             print(f"[Core] No se pudo entregar el enlace al frontend: {exc}")
             return False
 
+
+    @staticmethod
+    def _web_series(value):
+        """La serie de la que sale un episodio, según la web: {title, season, episode, layout}, o None."""
+        if not isinstance(value, dict) or not isinstance(value.get("title"), str):
+            return None
+        title = " ".join(value["title"].split())[:200]
+        layout = read_layout(value.get("layout"))
+        season, episode = value.get("season"), value.get("episode")
+        if len(title) < 2 or type(season) is not int or type(episode) is not int:
+            return None
+        if not any(known == season and first <= episode <= last for known, first, last in layout):
+            return None
+        return {
+            "title": title, "season": season, "episode": episode,
+            "layout": [{"season": known, "first": first, "last": last} for known, first, last in layout],
+        }
 
     def _get_default_config(self):
         return {
@@ -721,7 +768,7 @@ class AurionBridge:
             return None
 
     def get_openings(self, anilist_id):
-        """Openings de una serie: lista, vacía si no tiene, o None si no se ha podido preguntar."""
+        """Openings y endings de una serie: lista, vacía si no tiene, o None si no se ha podido preguntar."""
         if isinstance(anilist_id, bool) or not isinstance(anilist_id, int) or anilist_id <= 0:
             return []
         try:
@@ -782,7 +829,107 @@ class AurionBridge:
             print(f"[Catálogo] No se pudo leer la colección: {exc}")
             return None
 
+    def plan_episodes(self, title, layout, episodes, anime_id=None):
+        """
+        Reparte los episodios de una web en las temporadas de la serie. `layout`: cómo la corta la web,
+        [{season, first, last}]; `episodes`: [[temporada, número]]. Con `anime_id` la serie ya está elegida.
+        {entries, places: [[entrega, temporada, episodio] o None], isSure, list: las parecidas}, o None si
+        AniList no contesta o no la conoce.
+        """
+        layout = read_layout(layout)
+        is_list = isinstance(episodes, list) and 0 < len(episodes) <= MAX_EPISODES
+        if not isinstance(title, str) or not 2 <= len(title.strip()) <= 200 or not layout or not is_list:
+            return None
+        wanted = [tuple(row) if isinstance(row, list) and len(row) == 2 and all(type(n) is int and 0 <= n <= 9999 for n in row) else (0, 0) for row in episodes]
+        is_sure = anime_id is not None
+        alike = []
+        try:
+            if anime_id is None:
+                name = title.strip()
+                groups = self._groups_named(name)
+                scored = [(max(likeness(name, entry_names(entry)) for entry in group["entries"]), group) for group in groups[:8]]
+                if not scored:
+                    return None
+                score, group = max(scored, key=lambda pair: pair[0])     # a igualdad, la primera
+                is_sure = score >= LIKELY
+                anime_id = group["matches"][0]
+                alike = [one["entries"][0] for one in groups]
+            elif type(anime_id) is not int or anime_id <= 0:
+                return None
+            collection = self._catalog.collection(anime_id)
+        except Exception as exc:
+            print(f"[Catálogo] No se pudieron repartir los episodios: {exc}")
+            return None
+        if not collection:
+            return None
+        entries = collection["entries"]
+        chosen = next((index for index, entry in enumerate(entries) if entry["id"] == anime_id), 0)
+        # Hay webs con una página por temporada: su título dice de cuál es
+        show = show_of_page(title, entries, layout)
+        at = entry_of_page(title, entries) if len(layout) == 1 and not show else None
+        if show:
+            places = place_in_show(entries, show, layout, wanted)
+        else:
+            places = place(entries, layout, wanted) if at is None else place_from(entries, at, layout, wanted)
+        is_sure = is_sure or at is not None or show is not None
+        if at is None and not show and entries[chosen]["kind"] != "season" and not any(entry["kind"] == "season" for entry in entries):
+            places = [(chosen, 1, number) for _season, number in wanted]    # una película o un especial
+        return {"entries": entries, "places": places, "isSure": is_sure, "list": alike}
+
+    PAGE_MEMORY_SECONDS = 600
+    _pages = {}
+
+    def _groups_named(self, name):
+        """Lo que AniList tiene con ese nombre. Se recuerda un rato: abrir varias páginas de una serie no gasta cupo."""
+        now = time.monotonic()
+        self._pages = {key: value for key, value in self._pages.items() if value[0] > now}
+        if name not in self._pages:
+            groups = self._catalog.search(name) or self._catalog.search(re.split(r"[:(]", name)[0].strip())
+            if not groups:
+                return groups
+            self._pages[name] = (now + self.PAGE_MEMORY_SECONDS, groups)
+        return self._pages[name][1]
+
+    def guide_page(self, data):
+        """
+        Las temporadas de verdad de la serie que se está viendo en una web, y cuáles marcar.
+        {groups: [{label, season}], places: [grupo de cada episodio], marked: [grupos], isChosen}, o None si no se
+        sabe. `isChosen`: es la temporada puesta en Aurion; si no, la primera, o la última de una serie en emisión.
+        """
+        plan = self.plan_episodes(data.get("title"), data.get("layout"), data.get("episodes"))
+        if not plan or not plan["isSure"] or not all(plan["places"]):
+            return None
+        entries, spots = plan["entries"], [index for index, *_ in plan["places"]]
+        order = sorted(set(spots))
+        groups = [{"label": entries[index].get("label") or "Episodios", "season": entries[index].get("season") or 1} for index in order]
+        anime = self.config.get("anime")
+        anime = anime if isinstance(anime, dict) else {}
+        chosen = chosen_entries(entries, anime.get("active_title"), anime.get("season"))
+        marked = [at for at, index in enumerate(order) if index in chosen]
+        is_running = entries[order[-1]].get("episodes") is None
+        return {
+            "groups": groups, "places": [order.index(index) for index in spots],
+            "marked": marked or [len(order) - 1 if is_running else 0], "isChosen": bool(marked),
+        }
+
+    def get_volumes(self, anime_id, episodes=None):
+        """Temporadas de una entrega larga: [{season, first, last}]. Vacía si es una sola o no se sabe."""
+        def is_count(value):
+            return isinstance(value, int) and not isinstance(value, bool) and value > 0
+        if not is_count(anime_id) or not (episodes is None or is_count(episodes)):
+            return []
+        if episodes is not None and episodes < MIN_EPISODES:
+            return []
+        return [{key: volume[key] for key in ("season", "first", "last")} for volume in self._catalog.volumes(anime_id, episodes)]
+
+    def get_anime_scenes(self, anime_id, season=1):
+        """Fotogramas de los primeros episodios, para las viñetas del tomo: {art, shots}. None si no se conocen."""
+        if type(anime_id) is not int or anime_id <= 0:
+            return None
+        return self._catalog.scenes(anime_id, season if type(season) is int else 1)
+
     def search_media(self, mode, query):
+        """Series de AniList con ese nombre, o None si AniList no ha contestado (sin red o sin cupo)."""
         if mode != "anime" or not isinstance(query, str):
             return []
         query = query.strip()
@@ -809,6 +956,7 @@ class AurionBridge:
               status
               averageScore
               seasonYear
+              episodes
             }
           }
         }
@@ -828,21 +976,24 @@ class AurionBridge:
                     res = json.loads(self._read_limited_response(resp, max_bytes=2 * 1024 * 1024).decode("utf-8"))
                     return res.get('data', {}).get('Page', {}).get('media', [])
             except Exception:
-                return []
+                return None
 
         items = _query_anilist(query)
 
-        if not items and "season" in query.lower():
+        if items == [] and "season" in query.lower():
             alt_season_query = re.sub(r'season\s*(\d+)', r'\1', query, flags=re.IGNORECASE).strip()
             items = _query_anilist(alt_season_query)
 
-        if not items:
+        if items == []:
             words = query.split()
             if len(words) > 2:
                 items = _query_anilist(" ".join(words[:3]))
 
-        if not items and len(query.split()) >= 2:
+        if items == [] and len(query.split()) >= 2:
             items = _query_anilist(" ".join(query.split()[:2]))
+
+        if items is None:
+            return None
 
         results = []
         for a in items:
@@ -863,9 +1014,19 @@ class AurionBridge:
                 'image': high_res_img,
                 'color': cover_data.get('color'),
                 'banner': a.get('bannerImage') or '',
+                'year': a.get('seasonYear'),
+                'episodes': a.get('episodes'),
                 'meta': f"{status} • ★ {score}"
             })
         return results
+
+    def bring_forward(self):
+        """Pone Aurion delante: ha llegado un episodio y hay que contestar."""
+        return bool(self._window) and bring_to_front(self._window)
+
+    def ask_attention(self):
+        """El botón de la barra de tareas parpadea si Aurion está detrás de otra ventana."""
+        return bool(self._window) and flash_taskbar(self._window)
 
     def minimize_window(self):
         if self._window:
@@ -1427,7 +1588,7 @@ class AurionBridge:
 
     def get_download_history(self, mode_filter="all", search_query=""):
         """Devuelve el historial SQLite y las estadísticas globales."""
-        return self.db.get_history(mode_filter, search_query)
+        return self.db.get_history(mode_filter, search_query, limit=1000)
 
     # ---------------------------------------------------------------- descubrir y calendario
     @staticmethod

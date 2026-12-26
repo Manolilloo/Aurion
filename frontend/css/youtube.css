@@ -349,28 +349,23 @@ body.mode-youtube :is(#cockpit-grid, .ambient-layer) { display: none !important;
 
 /* ---------- Barra superior: la de siempre, teñida ---------- */
 body.mode-youtube .top-nav { background: none !important; backdrop-filter: none !important; border-color: transparent !important; box-shadow: none !important; }
-body.mode-youtube :is(.sites-dock, .liquid-help-glow), body.mode-youtube .matrix-switch::after { display: none !important; }
+body.mode-youtube :is(.liquid-help-glow), body.mode-youtube .matrix-switch::after { display: none !important; }
 body.mode-youtube :is(.matrix-switch, .window-controls-box) { background: var(--yt-deep) !important; border-color: transparent !important; box-shadow: none !important; backdrop-filter: none !important; }
 body.mode-youtube .matrix-thumb { height: calc(100% - 8px); background: var(--yt-line) !important; box-shadow: 0 2px 0 var(--yt-edge) !important; }
 body.mode-youtube .matrix-opt { color: var(--yt-soft); }
 body.mode-youtube .matrix-opt.active { color: var(--yt-deep) !important; text-shadow: none; }
-body.mode-youtube .top-nav .nav-right-cluster { margin-left: auto; }
 body.mode-youtube :is(.win-btn, .liquid-help-btn) { background: transparent !important; border-color: transparent !important; box-shadow: none !important; backdrop-filter: none !important; color: var(--yt-ink); }
 body.mode-youtube .liquid-help-btn { background: var(--yt-deep) !important; animation: none; }
 body.mode-youtube .liquid-help-btn .liquid-help-txt { color: var(--yt-ink) !important; text-shadow: none !important; }
 body.mode-youtube .liquid-help-btn svg { color: var(--yt-ink) !important; filter: none; }
 body.mode-youtube :is(.liquid-help-btn, .win-btn:not(.win-btn-close)):hover { background: var(--yt-lift) !important; }
-body.mode-youtube .hotkey-pill { background: var(--yt-deep) !important; border-color: transparent !important; color: var(--yt-ink) !important; box-shadow: none !important; }
+
 body.mode-youtube #aurion-toast-Dock { inset: 76px 40px auto auto; transform: none; align-items: flex-end; }
 body.mode-youtube .aurion-toast-pill { background: oklch(.965 .022 27); color: oklch(.3 .1 27); border: 0; border-radius: 18px; backdrop-filter: none; box-shadow: 0 5px 0 oklch(.74 .05 27), 0 20px 28px -8px oklch(.1 .06 27 / .6); font: 600 15px "Onest", "Zen Kaku Gothic New", "Segoe UI", sans-serif; letter-spacing: 0; }
 body.mode-youtube .aurion-toast-pill * { font-family: inherit; letter-spacing: 0; }
 body.mode-youtube .aurion-toast-icon { display: none; }
 body.mode-youtube .aurion-toast-action-btn { background: oklch(.42 .15 27); color: oklch(.965 .022 27); border-radius: 11px; box-shadow: none; font-size: 14px; white-space: nowrap; }
 body.mode-youtube .aurion-toast-close { color: oklch(.3 .1 27); }
-@media (max-width: 1000px) {
-  body.mode-youtube .hotkey-pill { display: none !important; }
-  body.mode-youtube .switch-center-anchor { left: 28px !important; transform: translateY(-50%) !important; }
-}
 
 /* ---------- Ventanas: media pantalla en vertical ---------- */
 @container (max-aspect-ratio: 1/1) {

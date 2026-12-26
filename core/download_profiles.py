@@ -18,6 +18,8 @@ class DownloadProfile:
     reason: str
     short_ranges: bool = False
     live_aria2: bool = False
+    range_connections: int = 4
+    piece_seconds: float | None = None
 
 
 _TOKEN_SENSITIVE_HOSTS = (
@@ -35,6 +37,11 @@ _TOKEN_SENSITIVE_HOSTS = (
 # Frenan cada conexión tras los primeros megas: rinden mucho más con trozos cortos.
 # YourUpload no está: medido el 2026-12-24, por trozos iba más lento que con aria2.
 _SHORT_RANGE_HOSTS = ("streamtape", "tapecontent", "mixdrop", "mixdrp", "mxcontent")
+
+# Medido el 2026-12-25: cuando va cargado da unos 0,45 MB/s por conexión y rechaza la novena o la
+# décima del mismo vídeo. Con aria2, además, el final se quedaba con una sola conexión.
+MP4UPLOAD_CONNECTIONS = 8
+PIECE_SECONDS = 4
 
 # Aurion lanza aria2 por su cuenta para poder mostrar el progreso y cancelar.
 _LIVE_ARIA2_HOSTS = ("mp4upload", "yourupload", "vidcache")
@@ -124,7 +131,7 @@ def build_download_profile(
     protocol = _detect_protocol(url, is_youtube=is_youtube, protocol_hint=protocol_hint)
     host = _url_host(url)
     active_downloads = max(1, min(_safe_int(simultaneous_downloads, 1), 8))
-    per_task_budget = max(4, 32 // active_downloads)
+    per_task_budget = max(8, 64 // active_downloads)
 
     if protocol == "youtube":
         return DownloadProfile(
@@ -149,7 +156,7 @@ def build_download_profile(
             aria_connections=0,
             reason=(
                 f"Fragmentos con yt-dlp (máximo {fragment_workers} por tarea); "
-                "el coordinador comparte 32 peticiones activas y redistribuye "
+                "el coordinador comparte las peticiones activas y redistribuye "
                 "los huecos cuando terminan otras descargas."
             ),
         )
@@ -158,9 +165,10 @@ def build_download_profile(
     requested_connections = max(1, min(requested_connections, 16))
     requested_connections = min(requested_connections, max(2, per_task_budget))
 
-    if "mp4upload" in host:
+    is_mp4upload = "mp4upload" in host
+    if is_mp4upload:
         host_class = "mp4upload"
-        aria_connections = min(requested_connections, 8)
+        aria_connections = min(requested_connections, MP4UPLOAD_CONNECTIONS)
         reason = "MP4Upload utiliza un máximo de 8 conexiones."
     elif any(marker in host for marker in _TOKEN_SENSITIVE_HOSTS):
         host_class = "token-sensitive"
@@ -179,6 +187,8 @@ def build_download_profile(
         use_aria2=use_aria2,
         aria_connections=aria_connections if use_aria2 else 0,
         reason=reason if use_aria2 else "aria2 no está disponible; se usa yt-dlp.",
-        short_ranges=any(marker in host for marker in _SHORT_RANGE_HOSTS),
+        short_ranges=is_mp4upload or any(marker in host for marker in _SHORT_RANGE_HOSTS),
+        range_connections=min(requested_connections, MP4UPLOAD_CONNECTIONS if is_mp4upload else 4),
+        piece_seconds=PIECE_SECONDS if is_mp4upload else None,
         live_aria2=use_aria2 and any(marker in host for marker in _LIVE_ARIA2_HOSTS),
     )

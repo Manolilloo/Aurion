@@ -21,7 +21,7 @@ Eliges, se guarda ordenado en tu carpeta y lo ves cuando quieras, sin conexión 
 
 <p><img src="docs/media/anime.webp" alt="Se busca «frieren», se elige la primera temporada, la app pasa del granate al azul y entra el vinilo con su opening" width="100%"></p>
 
-Buscas una serie y sus temporadas salen en fila, de la primera a la última. Al elegir una, la app toma los colores de su portada y suena su opening en el vinilo.
+Buscas una serie y sus temporadas salen en fila, de la primera a la última. Al elegir una, la app toma los colores de su portada y suena su opening en el vinilo, o su ending si lo prefieres. Las series largas también salen por temporadas: One Piece tiene 23 tomos.
 
 - **Tomo.** Ábrelo, elige en qué web ver los episodios y ve mandándolos a la cola.
 - **Estantería.** Enseña los episodios que hay de verdad en tu carpeta, no una lista aparte.
@@ -62,9 +62,13 @@ Escribes sobre la línea para buscar o pegar un enlace. La coges por las puntas 
 
 <p><img src="docs/media/extension.webp" alt="Barra de Aurion con el título del episodio, la calidad, el tamaño y el botón Enviar a Aurion" width="100%"></p>
 
-Le das al play a un episodio en el navegador y esta barra sale justo debajo del vídeo. Un clic y el episodio entra en la cola de Aurion con su título, su calidad y su tamaño.
+Le das al play a un episodio en el navegador y esta barra sale justo debajo del vídeo. Un clic y el episodio entra en la cola de Aurion con su título, su calidad y su tamaño. En AnimeAV1, JKAnime, Monoschinos y TioAnime van también los demás reproductores de la página, y si uno falla Aurion sigue por el siguiente.
 
-Solo actúa en AnimeFLV, JKAnime, Monoschinos, TioAnime y VerAnime. En el resto de webs no carga nada ni mira lo que haces. Para añadir otra, ábrela, pulsa el icono de Aurion en el navegador y elige **Usar Aurion aquí**.
+Para bajar una serie no hace falta ni darle al play. Al entrar en una serie eliges idioma, marcas los episodios que quieres y pulsas **Descargar**. Si en Aurion tienes puesta una temporada, sus episodios ya salen marcados. Las series largas van por temporadas; con Aurion cerrado, por tandas de 50. Funciona en las seis webs de anime. Aurion compara la calidad de los servidores de cada episodio y baja la mejor; si hay empate, la del más rápido. Antes de mandarlos comprueba que funcionan: el que no tenga reproductor en tu idioma sale tachado, con la opción de pedirlo en otro. Aurion coloca cada episodio en su temporada, tanto si la web las junta en una lista como si tiene una página para cada una. Si solo queda Filemoon, que pregunta si eres un robot, lo abres tú con sus dos plays y pulsas **Enviar a Aurion**.
+
+JKAnime corta un cuarto de hora a quien le pide muchas páginas seguidas, así que ahí la comprobación va despacio a propósito: cuenta con un minuto para 50 episodios.
+
+Solo actúa en AnimeAV1, AnimeFLV, JKAnime, Monoschinos, TioAnime y VerAnime. En el resto de webs no carga nada ni mira lo que haces. Para añadir otra, ábrela, pulsa el icono de Aurion en el navegador y elige **Usar Aurion aquí**.
 
 En YouTube pone un botón **Aurion** junto a «Me gusta» y «Compartir». Al pulsarlo, Aurion se pone delante con ese vídeo abierto para que elijas la calidad. También puedes hacer clic derecho en cualquier miniatura y elegir **Abrir en Aurion**.
 
@@ -99,7 +103,7 @@ Si tienes la 1.1.9 o una anterior, su actualizador puede quedarse parado en el 9
 Aurion no tiene cuentas ni envía estadísticas. Tus preferencias y tu historial están en tu PC, en `%LOCALAPPDATA%\Aurion`.
 
 - **Lo que detecta la extensión** solo se lo manda a Aurion, dentro de tu propio ordenador.
-- **Aurion consulta** AniList y AnimeThemes para las fichas y los openings, YouTube para los vídeos y GitHub para las actualizaciones. Para recomendarte series, busca en AniList los títulos que tienes en tu carpeta.
+- **Aurion consulta** AniList y AnimeThemes para las fichas y la música, ani.zip para repartir en temporadas las series largas y para las escenas del tomo, YouTube para los vídeos y GitHub para las actualizaciones. Para recomendarte series, busca en AniList los títulos que tienes en tu carpeta.
 - **La sesión de YouTube es opcional** y viene apagada. Si la activas, se guarda cifrada con tu usuario de Windows.
 - **Al desinstalar** se borra esa sesión y se conservan las preferencias y el historial. Para quitarlo todo, borra también la carpeta.
 

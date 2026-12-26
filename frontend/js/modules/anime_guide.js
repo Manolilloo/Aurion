@@ -42,7 +42,7 @@ window.AnimeGuide = (function () {
       mark: isTomeOpen, isDone: isTomeOpen, canShow: hasSeries
     },
     {
-      id: 'site', target: '#an-sites', title: 'Revienta una burbuja',
+      id: 'site', target: '#an-sites .an-portals', title: 'Elige una web',
       text: 'Cada una es una web y se abrirá buscando esta serie. Si no la tiene, vuelve y prueba otra.',
       mark: () => visits, needs: () => isTomeOpen() || 'tome', canShow: hasSeries, isInTome: true
     },
@@ -186,7 +186,7 @@ window.AnimeGuide = (function () {
     const selector = extra || STEPS[index].target;
     const results = $('an-results');
     const isChoosing = STEPS[index].id === 'search' && !results.hidden;
-    const inCorner = isChoosing || STEPS[index].id === 'catch'; // no tapa ni las portadas ni las burbujas
+    const inCorner = isChoosing || STEPS[index].id === 'catch'; // no tapa ni las portadas ni los sitios
     const node = selector && !isChoosing ? document.querySelector(selector) : null;
     const target = isVisible(node) ? node.getBoundingClientRect() : null;
     const card = $('gd-card');

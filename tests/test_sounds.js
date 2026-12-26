@@ -5,7 +5,8 @@ const path = require("node:path");
 const vm = require("node:vm");
 
 const SOURCE = fs.readFileSync(path.join(__dirname, "../frontend/js/sounds.js"), "utf8");
-const TYPES = ["click", "origami", "chord", "finish"];
+const LIGHT = ["tick", "key", "leaf", "sweep"]; // acompañan un gesto: van por debajo de los demás
+const TYPES = ["click", "origami", "chord", "finish", "on", "off", "drop", "pop", "fail", ...LIGHT];
 
 function load({ settings = {}, isMuted = false } = {}) {
   const played = [];
@@ -38,7 +39,7 @@ test("every sound asked for in the app exists", () => {
   const { sounds } = load();
   const root = path.join(__dirname, "../frontend/js");
   const files = fs.readdirSync(root, { recursive: true }).filter((name) => name.endsWith(".js") && !name.includes("vendor"));
-  const asked = new Set(files.flatMap((name) => [...fs.readFileSync(path.join(root, name), "utf8").matchAll(/playSynth(?:\?\.)?\('(\w+)'/g)].map((found) => found[1])));
+  const asked = new Set(files.flatMap((name) => [...fs.readFileSync(path.join(root, name), "utf8").matchAll(/playSynth(?:\?\.)?\(([^;]*?)\);/g)].flatMap((found) => [...found[1].matchAll(/'(\w+)'/g)].map((name) => name[1]))));
   assert.deepEqual([...sounds.types].sort(), [...TYPES].sort());
   asked.forEach((type) => assert.ok(TYPES.includes(type), type));
 });
@@ -49,11 +50,12 @@ test("the sounds can be heard over music, with no clipping and no snaps at the s
     for (const type of TYPES) {
       const samples = sounds.render(type, rate);
       const peak = peakOf(samples);
-      assert.ok(peak > .18 && peak < .4, `${type}: ${peak}`);
+      const [low, high] = LIGHT.includes(type) ? [.05, .19] : [.18, .4];
+      assert.ok(peak > low && peak < high, `${type}: ${peak}`);
       assert.ok(samples.at(-1) === 0, type);
       assert.ok(Math.abs(samples[0]) < 1e-4 && samples.every(Number.isFinite), type);
       const jump = samples.reduce((top, value, i) => (i ? Math.max(top, Math.abs(value - samples[i - 1])) : 0), 0);
-      assert.ok(jump < peak * .3, `${type} salta ${jump}`);
+      assert.ok(jump < peak * (LIGHT.includes(type) ? .5 : .3), `${type} salta ${jump}`);
     }
   }
 });
@@ -72,13 +74,14 @@ test("the end of a download is four rising notes in tune", () => {
 test("each switch silences its own sounds and the listen button always plays", () => {
   const quiet = load({ isMuted: true });
   TYPES.forEach((type) => quiet.window.playSynth(type));
-  assert.equal(quiet.played.length, 1); // solo el aviso de descarga
+  assert.equal(quiet.played.length, 2); // solo los avisos de descarga: terminada y fallida
   quiet.clock.now += 1000;
   quiet.window.playSynth("chord", true);
-  assert.equal(quiet.played.length, 2);
+  assert.equal(quiet.played.length, 3);
 
   const noNotice = load({ settings: { notifySound: false } });
   noNotice.window.onBatchFinished();
+  noNotice.window.playSynth("fail");
   noNotice.window.playSynth("click");
   assert.equal(noNotice.played.length, 1);
 });
@@ -92,4 +95,75 @@ test("one press never sounds twice, and repeated clicks vary a little", () => {
   assert.equal(new Set(played.map((sound) => sound.speed)).size, 4);
   window.playSynth("no-existe");
   assert.equal(played.length, 4);
+});
+
+test("going along a row climbs the scale and comes back down without a jump", () => {
+  const { window, played, clock } = load();
+  for (let step = -20; step <= 20; step++) { clock.now += 100; window.playTick(step); }
+  const speeds = played.map((sound) => sound.speed);
+  assert.equal(speeds.length, 41);
+  assert.equal(speeds[20], 1);
+  speeds.forEach((speed, i) => assert.ok(!i || (speed !== speeds[i - 1] && Math.max(speed / speeds[i - 1], speeds[i - 1] / speed) < 1.21), `paso ${i}`));
+});
+
+/** Una ventana mínima que reparte los gestos como el navegador: primero la red general, luego el control. */
+function room() {
+  const heard = [], hooks = {}, waiting = [], clock = { now: 1000 };
+  class AudioContext {
+    constructor() { this.sampleRate = 8000; this.state = "running"; }
+    createBuffer(_channels, length) { return { length, copyToChannel(samples) { this.samples = samples; } }; }
+    createBufferSource() { return { playbackRate: { value: 1 }, connect() {}, start() { heard.push(nameOf(this.buffer.samples)); } }; }
+  }
+  const document = { activeElement: null };
+  const window = { addEventListener: (type, act) => { hooks[type] = act; } };
+  vm.runInContext(SOURCE, vm.createContext({
+    window, document, AudioContext, performance: { now: () => clock.now }, WeakMap,
+    setTimeout: (act) => waiting.push(act), getComputedStyle: (node) => ({ cursor: node.cursor || "auto" })
+  }));
+  const printOf = (samples) => `${samples.length} ${samples[300]}`;
+  const names = Object.fromEntries(TYPES.map((type) => [printOf(window.AurionSounds.render(type, 8000)), type]));
+  const nameOf = (samples) => names[printOf(samples)];
+  return {
+    window, document,
+    fire(type, event, own) {
+      clock.now += 100;
+      heard.length = 0;
+      hooks[type]({ isTrusted: true, ...event });
+      own?.();
+      waiting.splice(0).forEach((act) => act());
+      return [...heard];
+    }
+  };
+}
+
+/** Un control de mentira: `is` son los selectores que cumple. */
+const control = (is, more = {}) => ({
+  matches: (selector) => is.some((one) => selector.split(", ").includes(one)), closest: (selector) => is.some((one) => selector.split(", ").includes(one)) || null, ...more
+});
+
+test("a control nobody gave a sound to still sounds, and one with its own sounds once", () => {
+  const { window, fire } = room();
+  const button = control(["button"]);
+  assert.deepEqual(fire("click", { target: button }), ["click"]);
+  assert.deepEqual(fire("click", { target: button }, () => window.playSynth("chord")), ["chord"]);
+  assert.deepEqual(fire("click", { target: control([], { cursor: "pointer" }) }), ["click"]);
+  assert.deepEqual(fire("click", { target: control([]) }), []);
+  assert.deepEqual(fire("click", { target: button, isTrusted: false }), []);
+});
+
+test("switches, bars, writing and moving with the keyboard sound too", () => {
+  const { document, fire } = room();
+  const box = control(["input"], { type: "checkbox", checked: true });
+  assert.deepEqual(fire("click", { target: box }), []);
+  assert.deepEqual(fire("change", { target: box }), ["on"]);
+  assert.deepEqual(fire("change", { target: { ...box, checked: false } }), ["off"]);
+  const bar = control(["input"], { type: "range", min: "0", max: "100", value: "0" });
+  assert.deepEqual(fire("input", { target: bar }), ["tick"]);
+  bar.value = "3";
+  assert.deepEqual(fire("input", { target: bar }), [], "sin cambiar de nota no repite");
+  bar.value = "60";
+  assert.deepEqual(fire("input", { target: bar }), ["tick"]);
+  assert.deepEqual(fire("input", { target: control(["textarea"], { type: "text" }) }), ["key"]);
+  assert.deepEqual(fire("keydown", { key: "ArrowRight" }, () => { document.activeElement = {}; }), ["tick"]);
+  assert.deepEqual(fire("keydown", { key: "ArrowRight" }), []);
 });

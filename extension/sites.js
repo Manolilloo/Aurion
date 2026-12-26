@@ -4,8 +4,8 @@
  */
 
 // Las burbujas de la app. Se comparan por nombre porque cambian de dominio: animeflv.net,
-// www3.animeflv.net, monoschinos2.com, monoschinos.st…
-const ANIME_SITES = ['animeflv', 'jkanime', 'monoschinos', 'tioanime', 'veranime'];
+// www3.animeflv.net, monoschinos2.com, monoschinos.st… El número final no cuenta: animeav es AnimeAV1.
+const ANIME_SITES = ['animeflv', 'jkanime', 'monoschinos', 'tioanime', 'veranime', 'animeav'];
 
 function readHost(rawUrl) {
   try {
@@ -20,7 +20,11 @@ function cleanHost(host) {
   return String(host || '').toLowerCase().replace(/\.$/, '').replace(/^www\d*\./, '');
 }
 
+// Otra web que se llama igual que AnimeFLV y está hecha de otra forma
+const LOOKALIKES = ['animeflv.or.at'];
+
 function isAnimeHost(host) {
+  if (LOOKALIKES.includes(host)) return true;
   const name = host.split('.').at(-2) || '';
   return ANIME_SITES.includes(name.replace(/\d+$/, ''));
 }
@@ -45,7 +49,7 @@ function readYoutubeLink(rawUrl) {
   if (host === 'youtu.be') id = parts[0];
   else if (parts[0] === 'watch') id = searchParams.get('v');
   else if (['shorts', 'live', 'embed'].includes(parts[0])) id = parts[1];
-  if (/^[\w-]{11}$/.test(id || '')) return { kind: 'video', url: `https://www.youtube.com/watch?v=${id}` };
+  if (/^[\w-]{11}$/.test(id || '')) return { kind: 'video', url: `https://www.youtube.com/watch?v=${id}`, image: `https://i.ytimg.com/vi/${id}/mqdefault.jpg` };
   // «Ver más tarde» y «Me gusta» (WL y LL) son privadas: Aurion no puede abrirlas.
   const list = parts[0] === 'playlist' ? searchParams.get('list') || '' : '';
   return /^[\w-]{10,60}$/.test(list) ? { kind: 'playlist', url: `https://www.youtube.com/playlist?list=${list}` } : null;

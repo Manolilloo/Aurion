@@ -6,12 +6,14 @@ import threading
 import unicodedata
 import urllib.request
 
+from .season_guide import SeasonGuide
+
 API_URL = "https://graphql.anilist.co"
 MAX_RESPONSE = 3 * 1024 * 1024
 SEARCH_SIZE = 20
 PAGE_SIZE = 50      # máximo de AniList
-MAX_ROUNDS = 10     # saltos por la cadena precuela-secuela
-MAX_NODES = 140
+MAX_ROUNDS = 24     # saltos por la cadena precuela-secuela: Pokémon necesita más de diez
+MAX_NODES = 220
 
 STORY = {"PREQUEL", "SEQUEL"}
 SIDE = {"PARENT", "SIDE_STORY", "SUMMARY", "ALTERNATIVE"}
@@ -69,6 +71,14 @@ def _words(text):
 def _names(node):
     title = node.get("title") or {}
     return [name for name in (title.get("romaji"), title.get("english")) if name]
+
+
+def _base(node):
+    """El nombre sin su temporada: "Haikyuu!! TO THE TOP 2" y "Haikyuu!! TO THE TOP" son lo mismo."""
+    text = _PART.sub("", (_names(node) or [""])[0]).strip()
+    for pattern in [*_SEASON_PATTERNS, _ROMAN, _TRAILING]:
+        text = pattern.sub("", text)
+    return " ".join(_words(text))
 
 
 def _declared_season(node, last):
@@ -185,8 +195,16 @@ def arrange(ids, nodes):
     numbered = []
     last = 0
     family = {word for name in (_names(seasons[0]) if seasons else []) for word in _words(name)[:1]}
+    # El número de "Lupin III" es parte del nombre: lo llevan la primera y casi todas las demás
+    said = [next((s for s in (read_season(name)[0] for name in _names(node)) if s), None) for node in seasons]
+    is_name = bool(said) and said[0] not in (None, 1, "final") and said.count(said[0]) >= 3
     for node in seasons:
         season, part = _declared_season(node, last)
+        if is_name:
+            season = part = None
+        elif isinstance(season, int) and season <= last and _base(node) != _base(seasons[0]):
+            # "TO THE TOP 2" es la segunda parte de "TO THE TOP", no la temporada 2
+            season = next((row[1] for row in reversed(numbered) if row[1] and _base(row[0]) == _base(node)), season)
         is_family = any(_words(name)[:1] and _words(name)[0] in family for name in _names(node))
         if season == "final":
             season = last if numbered and numbered[-1][3] == "final" else last + 1
@@ -237,6 +255,7 @@ def to_item(node):
         "meta": f"{STATUS.get(status, status)} • ★ {f'{score / 10:.1f}' if score else 'N/A'}",
         "year": (node.get("startDate") or {}).get("year") or node.get("seasonYear"),
         "episodes": node.get("episodes"),
+        "released": status != "NOT_YET_RELEASED",
     }
 
 
@@ -255,8 +274,9 @@ def ask_anilist(query, variables, timeout=6):
 
 
 class AnimeCatalog:
-    def __init__(self, ask=None):
+    def __init__(self, ask=None, guide=None):
         self._ask = ask or self._ask_anilist
+        self._guide = guide or SeasonGuide()
         self._nodes = {}  # lo ya pedido en esta sesión
         self._collections = {}
         self._lock = threading.Lock()
@@ -306,6 +326,13 @@ class AnimeCatalog:
                 }))
         return [group for _rank, group in sorted(groups, key=lambda pair: pair[0])]
 
+    def scenes(self, anime_id, season=1):
+        return self._guide.scenes(anime_id, season)
+
+    def volumes(self, anime_id, episodes=None):
+        """Las temporadas en que se reparte una entrega larga, con sus episodios; vacía si es una sola."""
+        return self._guide.volumes(anime_id, episodes)
+
     def collection(self, anime_id):
         """El anime completo al que pertenece una entrada, o None si no se conoce."""
         if anime_id in self._collections:
@@ -323,8 +350,8 @@ class AnimeCatalog:
                 print(f"[Catálogo] Falló la búsqueda de {anime_id}: {exc}")
         nodes = self._complete([anime_id])
         ids = next(ids for ids in group_nodes(nodes) if anime_id in ids)
-        entries = arrange(ids, nodes)
+        entries, is_whole = self._guide.split(arrange(ids, nodes))
         collection = {"title": entries[0]["title"], "entries": entries}
-        if not missing_links(nodes, [anime_id]):  # completa: vale para cualquiera de sus entregas
+        if is_whole and not missing_links(nodes, [anime_id]):  # completa: vale para cualquiera de sus entregas
             self._collections.update(dict.fromkeys(ids, collection))
         return collection

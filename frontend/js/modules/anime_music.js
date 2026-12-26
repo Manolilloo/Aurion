@@ -1,6 +1,6 @@
 /**
  * Aurion - El tocadiscos de la sección Anime
- * Al elegir un tomo suena su opening. Los datos salen de AnimeThemes (core/openings.py); el
+ * Al elegir un tomo suena su opening, o su ending si es lo último que se eligió. Los datos salen de AnimeThemes (core/openings.py); el
  * audio llega por trozos y se une aquí, lo que permite medirlo y mover el vinilo a su ritmo.
  * Las secuencias (presentación, cambio de disco) viven en anime_motion.js.
  */
@@ -9,6 +9,8 @@ window.AnimeMusic = (function () {
   const Motion = window.AnimeMotion;
   const Library = window.AnimeLibrary;
   const VOLUME_KEY = 'aurion_anime_volume';
+  const KIND_KEY = 'aurion_anime_theme';
+  const NAMES = { OP: 'Opening', ED: 'Ending' };
   const CHUNK_BYTES = 1024 * 1024;   // igual que en core/openings.py
   const LIKELY_CHUNKS = 4;           // un opening ocupa unos 3 MB: se piden de golpe
   const KEPT_SONGS = 4;
@@ -20,8 +22,10 @@ window.AnimeMusic = (function () {
   const el = {};
   const audio = new Audio();
   const songs = new Map();           // audio ya descargado: url -> blob
-  let series = null;                 // { title, cover, scene }
-  let tracks = [];
+  let series = null;                 // { title, cover, scene, from }
+  let themes = [];                   // openings y endings
+  let kind = localStorage.getItem(KIND_KEY) === 'ED' ? 'ED' : 'OP'; // lo que prefiere el usuario
+  let tracks = [];                   // los de ese tipo, o los otros si la serie no tiene
   let index = 0;
   let loadId = 0;                    // invalida las esperas al cambiar de serie o de canción
   let state = 'off';                 // off | idle | loading | playing | error
@@ -117,7 +121,15 @@ window.AnimeMusic = (function () {
 
   function showTrack() {
     const song = track();
-    el.tag.textContent = tracks.length > 1 ? `Opening ${song.number} de ${tracks.at(-1).number}` : 'Opening';
+    const hasBoth = new Set(themes.map(theme => theme.kind)).size > 1;
+    const name = NAMES[song.kind];
+    const place = tracks.length > 1 ? `${song.number} de ${tracks.at(-1).number}` : '';
+    // Con los dos tipos, el nombre ya lo dice el botón marcado
+    el.tag.textContent = hasBoth ? place : [name, place].filter(Boolean).join(' ');
+    el.kinds.hidden = !hasBoth;
+    el.kinds.querySelectorAll('button').forEach(button => button.setAttribute('aria-pressed', String(button.dataset.kind === song.kind)));
+    el.prev.setAttribute('aria-label', `${name} anterior`);
+    el.next.setAttribute('aria-label', `${name} siguiente`);
     el.title.textContent = song.title;
     el.title.title = song.title;
     el.artist.textContent = song.artist;
@@ -236,15 +248,41 @@ window.AnimeMusic = (function () {
     if (state === 'playing' || state === 'loading') pause(); else start();
   }
 
+  /** Los de un tipo; si la serie solo tiene del otro, esos. */
+  const themesOf = wanted => {
+    const mine = themes.filter(theme => theme.kind === wanted);
+    return mine.length ? mine : themes;
+  };
+
+  /** El que sonaba en ese episodio: al elegir la temporada 22 de One Piece no toca «We Are!». */
+  function trackFor(list, episode) {
+    if (!episode) return 0;
+    const has = ([from, to]) => episode >= from && (to === null || episode <= to);
+    const exact = list.findIndex(theme => theme.episodes?.some(has));
+    return exact >= 0 ? exact : Math.max(0, list.findLastIndex(theme => theme.episodes?.length && theme.episodes[0][0] <= episode));
+  }
+
   function change(step) {
-    if (tracks.length < 2) return;
+    if (tracks.length > 1) goTo(tracks, (index + step + tracks.length) % tracks.length, step);
+  }
+
+  function setKind(next) {
+    if (track()?.kind === next) return;
+    kind = next;
+    localStorage.setItem(KIND_KEY, next);
+    const list = themesOf(next);
+    goTo(list, trackFor(list, series.from), next === 'ED' ? 1 : -1);
+  }
+
+  function goTo(list, position, step) {
     const wasOn = state === 'playing' || state === 'loading';
     loadId += 1;
     Motion.stopIntro();
     clearInterval(fade);
     audio.pause();
     setState('idle');
-    index = (index + step + tracks.length) % tracks.length;
+    tracks = list;
+    index = position;
     Motion.swapDisc({ disc: el.plate, texts: el.texts, step, onSwap: showTrack });
     if (wasOn) start('swap');
   }
@@ -253,16 +291,22 @@ window.AnimeMusic = (function () {
    * Prepara el disco de una serie. Con `isChosen` (el usuario ha elegido el tomo) además suena,
    * salvo que la música esté silenciada.
    */
-  async function load({ title, cover, scene, isChosen }) {
+  async function load({ title, cover, scene, isChosen, from = 0 }) {
     if (!el.deck) return;
     if (series && series.title === title) {
       if (cover) { series.cover = cover; setCover(cover); }
+      if (from !== series.from) {
+        series.from = from;
+        const position = trackFor(tracks, from);
+        if (from && tracks.length && position !== index) goTo(tracks, position, position > index ? 1 : -1);
+      }
       if (isChosen && volume > 0 && state === 'idle' && tracks.length) start();
       return;
     }
     pause(420);
     const id = ++loadId;
-    series = { title, cover, scene };
+    series = { title, cover, scene, from };
+    themes = [];
     tracks = [];
     index = 0;
     el.deck.hidden = true;
@@ -275,7 +319,9 @@ window.AnimeMusic = (function () {
     } catch (_) { /* sin red: la sección sigue igual, sin tocadiscos */ }
     if (id !== loadId) return;
     if (!found?.length) { if (!found) series = null; return; } // sin respuesta: se reintenta al volver
-    tracks = found;
+    themes = found;
+    tracks = themesOf(kind);
+    index = trackFor(tracks, series.from);
     setCover(cover);
     showTrack();
     setState('idle');
@@ -295,6 +341,7 @@ window.AnimeMusic = (function () {
     if (event.key.toLowerCase() !== 'm' || event.ctrlKey || event.altKey || event.metaKey || event.repeat) return;
     if (!isActive() || el.deck.hidden || event.target.closest?.('input:not([type="range"]), textarea, [contenteditable]')) return;
     if (document.querySelector('.modal-backdrop.active, body.settings-open, .ext-modal-overlay.active, .an-ask:not([hidden])')) return;
+    window.playSynth?.('click');
     toggle();
   }
 
@@ -302,15 +349,19 @@ window.AnimeMusic = (function () {
     if (el.deck || !$('an-deck')) return;
     Object.assign(el, {
       deck: $('an-deck'), disc: $('an-disc'), plate: $('an-disc-plate'), label: $('an-disc-label'), art: $('an-disc-art'), wave: $('an-disc-wave'),
-      ring: $('an-disc-ring'), arm: $('an-disc-arm'), tag: $('an-deck-tag'), title: $('an-deck-title'), artist: $('an-deck-artist'),
+      ring: $('an-disc-ring'), arm: $('an-disc-arm'), tag: $('an-deck-tag'), kinds: $('an-deck-kinds'), title: $('an-deck-title'), artist: $('an-deck-artist'),
       prev: $('an-deck-prev'), next: $('an-deck-next'), mute: $('an-deck-mute'), volume: $('an-deck-volume'), drop: $('an-drop'), scenery: $('an-scenery')
     });
-    el.texts = [el.tag.parentElement, el.title, el.artist];
+    el.texts = [el.tag, el.title, el.artist];
     el.bars = [...el.deck.querySelectorAll('.an-eq i')];
     setVolume(volume, false);
     el.disc.addEventListener('click', toggle);
     el.prev.addEventListener('click', () => change(-1));
     el.next.addEventListener('click', () => change(1));
+    el.kinds.addEventListener('click', event => {
+      const button = event.target.closest('button');
+      if (button) { window.playSynth?.('click'); setKind(button.dataset.kind); }
+    });
     el.volume.addEventListener('input', () => setVolume(el.volume.value / 100));
     el.mute.addEventListener('click', () => {
       if (volume > 0) { setVolume(0); pause(); } else { setVolume(0.5); start(); }

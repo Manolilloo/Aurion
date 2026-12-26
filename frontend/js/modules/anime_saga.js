@@ -19,7 +19,6 @@ window.AnimeSaga = (function () {
   let host = null;        // lo que presta la vista: serie actual, episodios en disco, cambiar de serie...
   let entries = [];
   let focus = 0;
-  let isConfirming = false;
   let request = 0;
   let opener = null;
 
@@ -29,7 +28,8 @@ window.AnimeSaga = (function () {
 
   const isOpen = () => !$('an-saga').hidden;
   const books = () => [...$('an-saga').querySelectorAll('.an-book')];
-  const isCurrent = item => Library.normalizeTitle(item.title) === Library.normalizeTitle(host.title());
+  const isSameTitle = item => Library.normalizeTitle(item.title) === Library.normalizeTitle(host.title());
+  const isCurrent = item => isSameTitle(item) && (!item.first || item.season === host.season());
 
   async function open(from, viaKeyboard) {
     if (!host.title() || isOpen()) return;
@@ -37,6 +37,7 @@ window.AnimeSaga = (function () {
     host.beforeOpen();
     $('an-saga').hidden = false;
     host.stage().classList.add('is-saga');
+    window.playSynth?.('chord');
     await load();
     if (isOpen() && viaKeyboard) books()[focus]?.focus({ preventScroll: true });
   }
@@ -57,7 +58,11 @@ window.AnimeSaga = (function () {
       return;
     }
     entries = collection.entries;
-    focus = Math.max(0, entries.findIndex(isCurrent));
+    // Las temporadas de una serie larga se conocen entre ellas: así cada episodio va a la suya
+    entries.filter(item => item.first).forEach(item => {
+      item.volumes = entries.filter(other => other.first && other.id === item.id).map(({ season, first, last }) => ({ season, first, last }));
+    });
+    focus = Math.max(0, [isCurrent, isSameTitle].map(test => entries.findIndex(test)).find(index => index >= 0) ?? 0);
     $('an-saga-title').textContent = collection.title;
     $('an-saga-sub').textContent = summary();
     const seasons = entries.filter(item => item.kind === 'season').length;
@@ -80,7 +85,8 @@ window.AnimeSaga = (function () {
 
   function summary() {
     const seasons = entries.filter(item => item.kind === 'season');
-    const numbers = new Set(seasons.map(item => item.season).filter(Boolean));
+    // En Naruto y en Shippuuden cada una cuenta las suyas
+    const numbers = new Set(seasons.filter(item => item.season).map(item => `${item.first ? item.title : ''}|${item.season}`));
     const years = entries.map(item => item.year).filter(Boolean);
     const [from, to] = [Math.min(...years), Math.max(...years)];
     return [
@@ -104,6 +110,13 @@ window.AnimeSaga = (function () {
     return rest.length > 2 ? rest : title;
   }
 
+  /** «1086 a 1155», o «desde el 1156» si aún se emite. */
+  const span = item => !item.first ? '' : item.last ? `${item.first} a ${item.last}` : `desde el ${item.first}`;
+
+  /** Los tomos de una serie larga se distinguen por sus episodios; el nombre solo si no es el de arriba. */
+  const spineName = item => !item.first ? shortName(item.title)
+    : [item.title === entries[0].title ? '' : shortName(item.title), span(item)].filter(Boolean).join(', ');
+
   function picture(item) {
     if (!/^https:\/\//.test(item.image || '')) return null;
     const image = make('img');
@@ -118,10 +131,16 @@ window.AnimeSaga = (function () {
     const spine = make('span', 'an-book-spine');
     const cover = make('span', 'an-book-cover');
     [spine, cover].forEach(face => { const image = picture(item); if (image) face.append(image); });
+    // El lomo de cada temporada lleva una escena suya; si no carga, se queda la portada
+    const scene = spine.querySelector('img');
+    if (scene && /^https:\/\//.test(item.still || '')) {
+      scene.addEventListener('error', () => { scene.src = item.image; }, { once: true });
+      scene.src = item.still;
+    }
     const top = make('span', 'an-book-top');
     if (item.season) top.append(make('b', '', String(item.season)));
     if (item.part) top.append(make('small', '', `p. ${item.part}`));
-    spine.append(top, make('span', 'an-book-name', shortName(item.title)));
+    spine.append(top, make('span', 'an-book-name', spineName(item)));
     if (owned) spine.append(ownedMark(item, owned));
     return [spine, cover];
   }
@@ -148,13 +167,13 @@ window.AnimeSaga = (function () {
 
   function book(item, index, order) {
     const node = make('button', item.kind === 'season' ? 'an-book' : 'an-book an-case');
-    const owned = host.owned(item.title);
+    const owned = host.owned(item);
     node.type = 'button';
     node.dataset.index = index;
     node.style.setProperty('--n', Math.min(order, 14));
     if (item.color) node.style.setProperty('--tone', item.color);
     node.classList.toggle('is-current', isCurrent(item));
-    node.setAttribute('aria-label', [item.label, item.title, item.year, owned ? `tienes ${plural(owned, 'episodio', 'episodios')}` : '', isCurrent(item) ? 'elegida ahora' : ''].filter(Boolean).join(', '));
+    node.setAttribute('aria-label', [item.label, item.title, item.first ? `episodios ${span(item)}` : '', item.year, owned ? `tienes ${plural(owned, 'episodio', 'episodios')}` : '', isCurrent(item) ? 'elegida ahora' : ''].filter(Boolean).join(', '));
     node.append(...(item.kind === 'season' ? volumeFaces : caseFaces)(item, owned), make('span', 'an-book-year', item.year ? String(item.year) : 'Sin fecha'));
     // Al abrir la balda bajo un puntero quieto no cuenta: solo si el ratón se mueve
     node.addEventListener('pointermove', event => { if (event.pointerType === 'mouse') point(index); });
@@ -170,11 +189,6 @@ window.AnimeSaga = (function () {
     row.append(...mine.map(({ item, index }, order) => book(item, index, order)));
     const view = make('div', 'an-books-view');
     view.append(row);
-    view.addEventListener('wheel', event => {
-      if (event.deltaX || view.scrollWidth <= view.clientWidth) return;
-      event.preventDefault();
-      view.scrollLeft += event.deltaY;
-    }, { passive: false });
 
     const nav = make('div', 'an-books-nav');
     const arrows = [['Anteriores', -1], ['Siguientes', 1]].map(([label, way]) => {
@@ -183,7 +197,7 @@ window.AnimeSaga = (function () {
       button.tabIndex = -1; // con el teclado ya se va de una en una con las flechas
       button.setAttribute('aria-label', label);
       button.innerHTML = '<svg class="an-ic" aria-hidden="true"><use href="#ic-next"/></svg>';
-      button.addEventListener('click', () => view.scrollBy({ left: way * view.clientWidth * 0.8, behavior: smooth() }));
+      button.addEventListener('click', () => window.Glide.to(view, 'x', view.scrollLeft + way * view.clientWidth * 0.8));
       return button;
     });
     nav.append(...arrows);
@@ -193,8 +207,6 @@ window.AnimeSaga = (function () {
     }, { passive: true });
     shelf.replaceChildren(view, nav);
   }
-
-  const smooth = () => (window.AnimeMotion.isReduced() ? 'auto' : 'smooth');
 
   /** Coloca cada balda; lo señalado deja a su derecha sitio para la portada o para el disco. */
   function layout() {
@@ -235,14 +247,14 @@ window.AnimeSaga = (function () {
     if (opened < 0 || !shelf.classList.contains('is-long')) return;
     const x = opened * (closed + gap);
     if (x < view.scrollLeft || x + closed + extra > view.scrollLeft + view.clientWidth) {
-      view.scrollTo({ left: Math.max(0, x - 40), behavior: smooth() });
+      window.Glide.to(view, 'x', x - 40);
     }
   }
 
   function point(index, force) {
     if (index === focus && !force) return;
+    if (!force) window.playTick?.(index);
     focus = index;
-    isConfirming = false;
     books().forEach(node => {
       const isMine = Number(node.dataset.index) === focus;
       node.classList.toggle('is-open', isMine);
@@ -256,7 +268,7 @@ window.AnimeSaga = (function () {
   function renderPick() {
     const item = entries[focus];
     const { airing, score } = Library.parseMeta(item.meta);
-    const owned = host.owned(item.title);
+    const owned = host.owned(item);
     const text = make('div', 'an-saga-text');
     if (item.label) text.append(make('p', 'an-saga-label', item.label));
     const heading = make('h3', '', item.title);
@@ -266,7 +278,7 @@ window.AnimeSaga = (function () {
 
     const facts = make('dl', 'an-saga-facts');
     [
-      ['Año', item.year], ['Episodios', item.episodes], ['Nota', score && score.toLocaleString('es', { minimumFractionDigits: 1 })],
+      ['Año', item.year], ['Episodios', item.episodes], ['Numeración', !item.first ? '' : item.last ? `Del ${item.first} al ${item.last}` : `Desde el ${item.first}`], ['Nota', score && score.toLocaleString('es', { minimumFractionDigits: 1 })],
       ['Estado', airing], ['En disco', owned ? (item.episodes ? `${owned} de ${item.episodes}` : owned) : '']
     ].filter(([, value]) => value).forEach(([name, value]) => {
       const pair = make('div');
@@ -281,13 +293,7 @@ window.AnimeSaga = (function () {
       node.addEventListener('click', onClick);
       actions.append(node);
     };
-    if (isConfirming) {
-      actions.append(make('p', '', `Se quitarán ${plural(host.pending(), 'episodio pendiente', 'episodios pendientes')} de la cola.`));
-      button('Cambiar de temporada', 'an-btn an-btn-solid', event => choose(event.detail === 0));
-      button('Cancelar', 'an-btn', () => { isConfirming = false; renderPick(); });
-    } else {
-      button(isCurrent(item) ? 'Seguir con esta' : 'Elegir esta', 'an-btn an-btn-solid', event => choose(event.detail === 0));
-    }
+    button(isCurrent(item) ? 'Seguir con esta' : 'Elegir esta', 'an-btn an-btn-solid', event => choose(event.detail === 0));
     $('an-saga-pick').replaceChildren(text, facts, actions);
   }
 
@@ -295,12 +301,6 @@ window.AnimeSaga = (function () {
     const item = entries[focus];
     if (!item) return;
     if (isCurrent(item)) { close(viaKeyboard); return; }
-    if (host.pending() && !isConfirming) {
-      isConfirming = true;
-      renderPick();
-      if (viaKeyboard) $('an-saga-pick').querySelector('button')?.focus();
-      return;
-    }
     const rect = books()[focus]?.querySelector('.an-book-cover, .an-case-front')?.getBoundingClientRect() || null;
     close();
     host.choose(item, rect, viaKeyboard);
@@ -310,6 +310,7 @@ window.AnimeSaga = (function () {
     if (!isOpen()) return;
     request += 1;
     $('an-saga').hidden = true;
+    window.playSynth?.('origami');
     host.stage().classList.remove('is-saga');
     showState('closed');
     host.afterClose();
@@ -334,7 +335,7 @@ window.AnimeSaga = (function () {
   function init(hooks) {
     host = hooks;
     $('an-saga').addEventListener('keydown', onKey);
-    $('an-saga-close').addEventListener('click', event => { window.playSynth?.('click'); close(event.detail === 0); });
+    $('an-saga-close').addEventListener('click', event => close(event.detail === 0));
     $('an-saga-retry').addEventListener('click', load);
     // Las baldas también cambian de alto cuando se rellena la ficha
     const sizes = new ResizeObserver(layout);

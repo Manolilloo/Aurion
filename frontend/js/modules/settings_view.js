@@ -339,7 +339,7 @@ window.SettingsView = (function () {
     });
 
     $('st-speed').addEventListener('input', paintSpeed);
-    $('st-speed').addEventListener('change', () => { window.playSynth?.('click'); Settings.saveSettings({ speedLimit: SPEEDS[$('st-speed').value] }); });
+    $('st-speed').addEventListener('change', () => { Settings.saveSettings({ speedLimit: SPEEDS[$('st-speed').value] }); });
 
     const picks = {
       'st-conflict': value => { Settings.saveSettings({ fileConflict: value }); playConflict(); },
@@ -356,7 +356,7 @@ window.SettingsView = (function () {
     panel.addEventListener('change', event => {
       const { name, id, value, checked } = event.target;
       if (picks[name]) { window.playSynth?.('origami'); picks[name](value); }
-      if (switches[id]) { if (id !== 'st-sound' && id !== 'st-notify') window.playSynth?.('click'); switches[id](checked); }
+      if (switches[id]) switches[id](checked);
     });
 
     for (const key of Object.keys(SECTIONS)) {
@@ -368,11 +368,10 @@ window.SettingsView = (function () {
         if (!await window.pyCall?.('open_section_folder', key)) report(button, 'No la encuentro');
       });
       card.querySelector('input').addEventListener('change', event => {
-        window.playSynth?.('click');
         window.modeStates[key].openFolder = event.target.checked;
         keepFolder(key);
       });
-      tile.querySelector('input').addEventListener('change', event => { window.playSynth?.('click'); toggleSection(key, event.target.checked); });
+      tile.querySelector('input').addEventListener('change', event => toggleSection(key, event.target.checked));
       bindDrag(tile);
     }
     $('st-swap').addEventListener('click', () => swapSections());

@@ -38,7 +38,6 @@ window.AnimeCalendar = (function () {
   let days = new Map();        // episodios de cada día
   let request = 0;
   let dayTimer = 0;
-  let confirming = null;       // fila que espera confirmación para vaciar la cola
   let opener = null;
 
   const isOpen = () => !$('an-calendar').hidden && !$('an-calendar').classList.contains('is-leaving');
@@ -52,6 +51,7 @@ window.AnimeCalendar = (function () {
     page.classList.remove('is-leaving');
     page.hidden = false;
     host.setPage(true);
+    window.playSynth?.('chord');
     day = today();
     month = '';
     turnTo(monthOf(day));
@@ -65,6 +65,7 @@ window.AnimeCalendar = (function () {
     request += 1;
     clearTimeout(dayTimer);
     host.setPage(false);
+    if (!isInstant) window.playSynth?.('origami');
     const finish = () => { page.hidden = true; page.classList.remove('is-leaving'); $('ac-grid').replaceChildren(); };
     if (isInstant || Motion.isReduced()) finish();
     else {
@@ -90,8 +91,8 @@ window.AnimeCalendar = (function () {
 
   async function turnTo(name) {
     const way = month && name < month ? -1 : 1;
+    if (month && name !== month) window.playSynth?.('sweep');
     month = name;
-    confirming = null;
     const first = dayOf(`${month}-01`);
     $('ac-title').replaceChildren(make('span', '', upper(MONTH.format(first))), make('b', '', String(first.getFullYear())));
     $('ac-today').disabled = month === monthOf(today()) && day === today();
@@ -134,7 +135,7 @@ window.AnimeCalendar = (function () {
       node.classList.toggle('is-today', key === today());
       node.append(make('span', 'ac-art'), make('b', 'ac-num', String(index + 1)));
       if (key === today()) node.setAttribute('aria-current', 'date');
-      node.addEventListener('click', () => { window.playSynth?.('click'); pickDay(key); });
+      node.addEventListener('click', () => pickDay(key));
       return node;
     }));
     markPicked();
@@ -201,7 +202,9 @@ window.AnimeCalendar = (function () {
     const old = day;
     if (key === old) return;
     day = key;
-    confirming = null;
+    // La hoja que se arranca y la nota del día: la semana sube del lunes al domingo
+    window.playSynth?.('leaf');
+    if (key !== UNDATED) window.playTick?.((dayOf(key).getDay() + 6) % 7);
     if (key !== UNDATED && monthOf(key) !== month) turnTo(monthOf(key));
     markPicked();
     showDay(old);
@@ -280,14 +283,9 @@ window.AnimeCalendar = (function () {
     const text = make('span', 'ac-row-text');
     text.append(make('b', '', item.title));
     const time = item.at ? HOUR.format(item.at * 1000) : '';
-    if (confirming === item) {
-      const pending = host.pending();
-      text.append(make('span', 'ac-row-warn', `Se quitará${pending === 1 ? ' 1 episodio' : `n ${pending} episodios`} de la cola. Pulsa otra vez.`));
-    } else {
-      text.append(make('span', '', isEpisode
-        ? `Episodio ${item.episode}${item.episodes === item.episode ? ', el último' : ''}`
-        : [item.label, item.genres.slice(0, 2).join(', ')].filter(Boolean).join('. ')));
-    }
+    text.append(make('span', '', isEpisode
+      ? `Episodio ${item.episode}${item.episodes === item.episode ? ', el último' : ''}`
+      : [item.label, item.genres.slice(0, 2).join(', ')].filter(Boolean).join('. ')));
     node.append(image, text);
     const side = make('span', 'ac-row-side');
     if (time) side.append(make('time', '', time));
@@ -332,15 +330,6 @@ window.AnimeCalendar = (function () {
   }
 
   function choose(item, image, viaKeyboard) {
-    window.playSynth?.('click');
-    if (host.pending() && !host.isCurrent(item) && confirming !== item) {
-      const scroll = $('ac-list').scrollTop;
-      confirming = item;
-      renderList();
-      $('ac-list').scrollTop = scroll;
-      if (viaKeyboard) $('ac-list').querySelector('.ac-row-warn')?.closest('button')?.focus();
-      return;
-    }
     const rect = image.getBoundingClientRect();
     close({ isInstant: viaKeyboard });
     host.choose(item, rect, viaKeyboard);
@@ -371,7 +360,7 @@ window.AnimeCalendar = (function () {
 
   function init(hooks) {
     host = hooks;
-    const click = (id, act) => $(id).addEventListener('click', event => { window.playSynth?.('click'); act(event.detail === 0); });
+    const click = (id, act) => $(id).addEventListener('click', event => act(event.detail === 0));
     click('ac-prev', () => moveMonth(-1));
     click('ac-next', () => moveMonth(1));
     click('ac-today', () => { if (day === today()) turnTo(monthOf(day)); else pickDay(today()); markPicked(); });
@@ -380,6 +369,7 @@ window.AnimeCalendar = (function () {
     click('ac-discover', viaKeyboard => { close({ isInstant: true }); host.openDiscover(viaKeyboard); });
     click('ac-retry', loadMonth);
     $('an-calendar').addEventListener('keydown', onKey);
+    $('ac-grid').addEventListener('swipe', event => moveMonth(event.detail));
     let turned = 0;
     $('ac-grid').addEventListener('wheel', event => {
       event.preventDefault();

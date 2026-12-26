@@ -5,6 +5,7 @@ coordinator enforces one global in-flight request limit and adjusts each task's
 share as other downloads start or finish.
 """
 from contextlib import contextmanager
+import re
 import threading
 
 
@@ -149,6 +150,9 @@ class SharedFragmentLimiter:
             self._condition.notify_all()
 
 
+_PIECE_NUMBER = re.compile(r"-Frag(\d+)$")
+
+
 def install_yt_dlp_fragment_limiter():
     """Install one transparent FragmentFD hook; non-Aurion yt-dlp instances are untouched."""
     from functools import wraps
@@ -170,6 +174,26 @@ def install_yt_dlp_fragment_limiter():
         with limiter.fragment_slot(task_id):
             return original_download_fragment(self, *args, **kwargs)
 
+    original_append_fragment = FragmentFD._append_fragment
+
+    @wraps(original_append_fragment)
+    def _append_fragment_in_order(self, ctx, frag_content):
+        """
+        Al bajar varios trozos a la vez, yt-dlp apunta como guardados los que han llegado, no los
+        escritos: al retomar se saltaba en silencio los que faltaban. El número bueno va en el nombre.
+        """
+        ydl = getattr(self, "ydl", None)
+        piece = _PIECE_NUMBER.search(ctx.get("fragment_filename_sanitized") or "")
+        if getattr(ydl, "_aurion_fragment_limiter", None) is None or not piece:
+            return original_append_fragment(self, ctx, frag_content)
+        # Si la escritura falla no se apunta nada: ese trozo se vuelve a pedir
+        ctx["dest_stream"].write(frag_content)
+        ctx["dest_stream"].flush()
+        if not ctx.get("live") and ctx["tmpfilename"] != "-":
+            self._write_ytdl_file({**ctx, "fragment_index": int(piece[1])})
+        self.try_remove(ctx.pop("fragment_filename_sanitized"))
+
+    FragmentFD._append_fragment = _append_fragment_in_order
     FragmentFD._download_fragment = _download_fragment_with_shared_limit
     FragmentFD._aurion_shared_limiter_installed = True
     FragmentFD._aurion_original_download_fragment = original_download_fragment

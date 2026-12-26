@@ -60,6 +60,34 @@ def is_allowed_local_api_origin(origin: str) -> bool:
         return False
 
 
+DEFAULT_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+
+
+def browser_user_agent(value) -> str:
+    """El navegador que ha mandado el enlace, o uno habitual si no se sabe.
+
+    Algunos servidores, como MixDrop, solo entregan el vídeo al navegador que pidió el enlace.
+    """
+    if isinstance(value, str) and re.fullmatch(r"Mozilla/[\x20-\x7e]{1,300}", value):
+        return value
+    return DEFAULT_USER_AGENT
+
+
+DEFAULT_LANGUAGE = "es-ES,es;q=0.9,en;q=0.8"
+
+
+def browser_language(value) -> str:
+    """Los idiomas tal como los declara ese navegador, o los habituales si no se saben.
+
+    LuluStream ata el enlace a este valor exacto, y Brave lo cambia un poco en cada web.
+    """
+    if isinstance(value, str) and re.fullmatch(r"[A-Za-z*][A-Za-z0-9*,;=.\- ]{0,120}", value):
+        return value
+    return DEFAULT_LANGUAGE
+
+
 def is_http_url(value: str, max_length: int = 8192) -> bool:
     """Return True only for bounded absolute HTTP(S) URLs without credentials."""
     if not isinstance(value, str):

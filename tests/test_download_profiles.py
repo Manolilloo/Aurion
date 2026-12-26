@@ -138,7 +138,16 @@ class DownloadProfileTests(unittest.TestCase):
             simultaneous_downloads=4,
         )
 
-        self.assertEqual(profile.aria_connections, 8)
+        self.assertEqual(profile.aria_connections, 16)
+
+    def test_a_full_queue_does_not_starve_direct_files(self):
+        for host, expected in {"a3.mp4upload.com": 8, "files.example": 8}.items():
+            profile = build_download_profile(f"https://{host}/v.mp4", has_aria2=True, simultaneous_downloads=8)
+            self.assertEqual(profile.aria_connections, expected, host)
+        profile = build_download_profile("https://a3.mp4upload.com/v.mp4", has_aria2=True, simultaneous_downloads=8)
+        self.assertEqual((profile.range_connections, profile.piece_seconds), (8, 4))
+        few = build_download_profile("https://a3.mp4upload.com/v.mp4", configured_aria_connections=2, has_aria2=True)
+        self.assertEqual(few.range_connections, 2)
 
     def test_effective_parallel_downloads_respects_actual_batch_size(self):
         self.assertEqual(effective_parallel_downloads(8, 1), 1)

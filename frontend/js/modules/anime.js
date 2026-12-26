@@ -61,10 +61,11 @@ window.AnimeModule = (function () {
         if (e.target !== cfgSingleSeason) {
           cfgSingleSeason.checked = !cfgSingleSeason.checked;
         }
-        if (typeof window.playSynth === 'function') window.playSynth('origami');
+        if (typeof window.playSynth === 'function') window.playSynth(cfgSingleSeason.checked ? 'on' : 'off');
         const isSingle = cfgSingleSeason.checked;
         if (window.modeStates && window.modeStates[window.currentMode]) {
           window.modeStates[window.currentMode].singleSeason = isSingle;
+          if (window.currentMode === 'anime') window.AnimeQueue.follow(window.modeStates.anime);
         }
 
         document.body.classList.toggle('is-single-season', isSingle);
@@ -86,7 +87,7 @@ window.AnimeModule = (function () {
         if (e.target !== cfgSaveCover) {
           cfgSaveCover.checked = !cfgSaveCover.checked;
         }
-        if (typeof window.playSynth === 'function') window.playSynth('click');
+        if (typeof window.playSynth === 'function') window.playSynth(cfgSaveCover.checked ? 'on' : 'off');
         if (window.modeStates && window.modeStates[window.currentMode]) {
           window.modeStates[window.currentMode].saveCover = cfgSaveCover.checked;
         }
@@ -103,7 +104,7 @@ window.AnimeModule = (function () {
         if (e.target !== cfgOpenFolder) {
           cfgOpenFolder.checked = !cfgOpenFolder.checked;
         }
-        if (typeof window.playSynth === 'function') window.playSynth('click');
+        if (typeof window.playSynth === 'function') window.playSynth(cfgOpenFolder.checked ? 'on' : 'off');
         if (window.modeStates && window.modeStates[window.currentMode]) {
           window.modeStates[window.currentMode].openFolder = cfgOpenFolder.checked;
         }
@@ -243,24 +244,13 @@ window.AnimeModule = (function () {
     const requestId = ++selectionId;
     const mode = window.currentMode;
 
-    // COMPROBACIÓN INTELIGENTE DE PIPELINE (TÍTULO NUEVO VS MANUAL)
-    const state = window.modeStates ? window.modeStates[mode] : null;
-    if (state && state.title && state.title !== 'Esperando consulta...' && state.title !== item.title) {
-      // Limpiar tareas previas de la cola si el anime seleccionado es diferente
-      state.queue.forEach(t => {
-        if (t.status !== 'Completado') {
-          window.pyCall?.('cancel_download_task', t.id);
-        }
-      });
-      state.queue = [];
-      if (typeof window.renderFullQueue === 'function') {
-        window.renderFullQueue(mode);
-      }
-    }
-
-    if (typeof window.expandCenterWorkspace === 'function') window.expandCenterWorkspace();
-    if (typeof window.updatePoster === 'function') window.updatePoster(item.image, item.title, item.meta);
-    if (typeof window.setUnifiedTitle === 'function') window.setUnifiedTitle(item.title);
+    // Los episodios de las demás series siguen en la cola, cada uno con su carpeta
+    const state = window.modeStates.anime;
+    const Queue = window.AnimeQueue;
+    const waiting = item.season ? null : Queue.all(state).find(series => series.title === item.title);
+    const series = waiting || Queue.enter(state, item, item.season || window.ExtensionBridgeModule.seasonIn(item.title) || 1);
+    Queue.show(series);
+    if (!series.volumes?.length) Queue.loadVolumes(item).then(volumes => { series.volumes = volumes; });
 
     if (item.image && window.pywebview && window.pywebview.api && window.pywebview.api.get_dominant_colors) {
       const palette = await window.pyCall('get_dominant_colors', item.image);

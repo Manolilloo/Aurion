@@ -83,7 +83,7 @@ window.YouTubeList = (function () {
   function toggle(i) {
     if (job()) return;
     entry.on[i] = !entry.on[i];
-    window.playSynth?.('click');
+    window.playSynth?.(entry.on[i] ? 'on' : 'off');
     sync();
   }
 

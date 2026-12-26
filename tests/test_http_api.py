@@ -24,7 +24,7 @@ class FakeBridge:
     def can_receive_links(self):
         return self.is_ready
 
-    def on_extension_link(self, data):
+    def on_extension_link(self, data, user_agent=None):
         self.received.append(data)
         return True
 
@@ -35,6 +35,9 @@ class FakeBridge:
     def on_open_youtube(self, data):
         self.greetings.append(data)
         return data.get("url") == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+
+    def guide_page(self, data):
+        return {"places": [0], "marked": [0]} if data.get("title") == "Naruto" else None
 
     def bundled_extension_version(self):
         return "9.9.9"
@@ -264,6 +267,12 @@ class HttpApiTests(unittest.TestCase):
         for origin in ("https://www.youtube.com", "https://jkanime.net"):
             self.assertEqual(self.request("POST", "/api/open_youtube", good, origin=origin)[0], 403)
         self.assertEqual(self.server.bridge_instance.greetings, [])
+
+    def test_only_the_extension_can_ask_for_the_seasons(self):
+        status, body = self.request("POST", "/api/seasons", {"title": "Naruto"})[:2]
+        self.assertEqual((status, json.loads(body)), (200, {"status": "ok", "places": [0], "marked": [0]}))
+        self.assertEqual(json.loads(self.request("POST", "/api/seasons", {"title": "Otra"})[1]), {"status": "unknown"})
+        self.assertEqual(self.request("POST", "/api/seasons", {"title": "Naruto"}, origin="https://jkanime.net")[0], 403)
 
 
 if __name__ == "__main__":

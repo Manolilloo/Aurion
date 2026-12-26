@@ -105,3 +105,15 @@ test('pregunta una sola vez por los datos de una serie', async () => {
     Object.assign(globalThis, before);
   }
 });
+
+test('cuenta en cada temporada los episodios que son suyos', () => {
+  const volumes = [{ season: 1, first: 1, last: 8 }, { season: 2, first: 9, last: 30 }, { season: 3, first: 31, last: null }];
+  const groups = Library.groupFiles([
+    file('ONE PIECE', 1), file('ONE PIECE', 8), file('ONE PIECE', 9), file('ONE PIECE', 40), // todo en la temporada 1
+    file('ONE PIECE', 2, { season: 2 }), file('ONE PIECE', 31, { season: 3 }), file('Otra', 1)
+  ]);
+  const owned = volumes.map(volume => Library.ownedOf(groups, { title: 'One Piece', ...volume, volumes }));
+  assert.deepEqual(owned, [2, 2, 2]);
+  assert.equal(Library.ownedOf(groups, { title: 'One Piece' }), 6);
+  assert.equal(Library.ownedOf(null, { title: 'One Piece' }), 0);
+});

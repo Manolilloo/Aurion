@@ -21,29 +21,31 @@
 
   const CSS = `
     :host {
-      --paper: oklch(.87 .105 90); --ink: oklch(.21 .05 28); --seal: oklch(.34 .115 25); --seal-edge: oklch(.2 .08 25);
+      --light: oklch(.8 .07 250); --dark: oklch(.42 .07 262);  /* los de la miniatura del vídeo */
+      --paper: oklch(from var(--light) .87 min(c * 1.25, .11) h); --ink: oklch(from var(--dark) .2 min(c, .05) h);
+      --room: oklch(from var(--dark) .235 min(c, .06) h); --text: oklch(from var(--light) .975 min(c, .012) h);
       --out: cubic-bezier(.23, 1, .32, 1);
       display: inline-block; flex: none; align-self: flex-start; color-scheme: light;
     }
     button {
       display: flex; align-items: center; gap: 7px; height: 40px; margin: 0; padding: 0 15px 0 11px; border: 0; border-radius: 20px;
-      background: var(--seal); color: var(--paper); cursor: pointer;
+      background: var(--paper); color: var(--ink); cursor: pointer;
       font: 400 14px/1 "Aurion Display", "Roboto", "Segoe UI", sans-serif;
       transition: background .16s var(--out), transform .16s var(--out);
     }
     button:active { transform: scale(.97); }
-    button:focus-visible { outline: 2px solid var(--paper); outline-offset: 2px; box-shadow: 0 0 0 2px var(--seal-edge); }
+    button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; box-shadow: 0 0 0 2px var(--paper); }
     button[aria-busy="true"] svg { opacity: .55; }
     svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
     p {
       position: fixed; left: 24px; bottom: 24px; z-index: 2147483000; max-width: 340px; margin: 0; padding: 13px 18px; border-radius: 12px;
-      background: var(--paper); color: var(--ink); font: 500 15px/1.35 "Roboto", "Segoe UI", sans-serif;
+      background: var(--room); color: var(--text); font: 500 15px/1.35 "Roboto", "Segoe UI", sans-serif;
       box-shadow: 0 8px 28px oklch(0 0 0 / .35); animation: enter .24s var(--out);
     }
     @keyframes enter { from { opacity: 0; transform: translateY(12px); } }
     /* En una ventana estrecha no cabe el nombre sin empujar los botones de YouTube. */
     @media (max-width: 800px) { button { padding: 0 10px; } span { display: none; } }
-    @media (hover: hover) { button:hover { background: oklch(.41 .13 25); } }
+    @media (hover: hover) { button:hover { background: oklch(from var(--paper) calc(l + .05) c h); } }
     @media (prefers-reduced-motion: reduce) { button, p { transition: none; animation: none; } }
   `;
 
@@ -51,6 +53,7 @@
   let timer = 0;
   let button = null;
   let hasFont = false;
+  let tone = {};
 
   // Lo que dejó una versión anterior de la extensión ya no funciona.
   document.querySelectorAll('aurion-youtube, aurion-notice').forEach((old) => old.remove());
@@ -64,6 +67,13 @@
     style.textContent = CSS;
     root.append(style, html);
     return host;
+  }
+
+  function paint(host) {
+    for (const key of ['light', 'dark']) {
+      if (tone[key]) host?.style.setProperty(`--${key}`, tone[key]);
+      else host?.style.removeProperty(`--${key}`);
+    }
   }
 
   function drawIcon(shape) {
@@ -88,6 +98,7 @@
     line.setAttribute('role', 'status');
     line.textContent = text;
     notice = build('aurion-notice', line);
+    paint(notice);
     (document.fullscreenElement || document.body).append(notice);
     if (!stays) noticeTimer = setTimeout(hush, NOTICE_MS);
   }
@@ -152,10 +163,21 @@
     const place = findPlace(kind);
     if (!place) return;
     button ||= createButton();
+    paint(button);
     if (kind === 'video') place.before(button);
     else place.append(button);
     button.style.margin = kind === 'video' ? '0 8px 0 0' : '8px 0 0';
     loadFont();
+  }
+
+  /** El botón toma los colores de la miniatura. */
+  async function dress(image) {
+    if (tone.image === image) return;
+    tone = { image };
+    const reply = image && isAlive() ? await chrome.runtime.sendMessage({ type: 'AURION_ART', url: image }).catch(() => null) : null;
+    if (tone.image !== image) return;
+    tone = { image, ...reply?.tone };
+    paint(button);
   }
 
   /** YouTube rehace estas filas cuando quiere: si se lleva el botón, se vuelve a poner. */
@@ -170,7 +192,9 @@
     clearTimeout(timer);
     button?.remove();
     const link = isOn && AurionSites.readYoutubeLink(location.href);
-    if (link) keep(link.kind);
+    if (!link) return;
+    dress(link.image);
+    keep(link.kind);
   }
 
   chrome.runtime.onMessage.addListener((msg) => {

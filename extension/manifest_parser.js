@@ -112,6 +112,37 @@ function parseDashManifest(text) {
   };
 }
 
+const MIN_EPISODE_SECONDS = 60;
+const VIDEO_CODEC = /CODECS="[^"]*(?:avc|hvc|hev|dvh|vp0?[89]|av01|mp4v)/i;
+
+function getHlsSeconds(text) {
+  let seconds = 0;
+  for (const match of String(text || "").matchAll(/#EXTINF:([\d.]+)/gi)) seconds += Number.parseFloat(match[1]) || 0;
+  return seconds;
+}
+
+/*
+ * Why a playlist that was read cannot be an episode: "empty", "audio" or "short" (ads, previews,
+ * live windows). An empty string means that nothing is wrong with it.
+ */
+function findManifestProblem(url, text) {
+  const source = String(text || "").replace(/^\uFEFF/, "").trim();
+  if (/<(?:[\w.-]+:)?MPD(?:\s|>)/i.test(source)) {
+    if (!/<(?:[\w.-]+:)?Representation[\s>]/i.test(source)) return "empty";
+    const total = parseIsoDurationSeconds((source.match(/\bmediaPresentationDuration\s*=\s*["']([^"']+)/i) || [])[1]);
+    return total > 0 && total < MIN_EPISODE_SECONDS ? "short" : "";
+  }
+  if (!source.startsWith("#EXTM3U") || /#EXT-X-IMAGES-ONLY/i.test(source)) return "empty";
+
+  const qualities = source.match(/^#EXT-X-STREAM-INF.*$/gim) || [];
+  if (qualities.length) {
+    const isAudio = (line) => /CODECS="/i.test(line) && !VIDEO_CODEC.test(line) && !/RESOLUTION=/i.test(line);
+    return qualities.every(isAudio) ? "audio" : "";
+  }
+  if (!/#EXTINF:/i.test(source)) return "empty";
+  return getHlsSeconds(source) < MIN_EPISODE_SECONDS ? "short" : "";
+}
+
 function parseMediaManifest(url, text) {
   const isDashUrl = /\.mpd(?:[?#]|$)/i.test(String(url || ""));
   const isDashXml = /<(?:[\w.-]+:)?MPD(?:\s|>)/i.test(String(text || ""));
@@ -121,6 +152,9 @@ function parseMediaManifest(url, text) {
 if (typeof globalThis !== "undefined") {
   globalThis.parseMediaManifest = parseMediaManifest;
   globalThis.parseHlsVariants = parseHlsVariants;
+  globalThis.findManifestProblem = findManifestProblem;
+  globalThis.getHlsSeconds = getHlsSeconds;
+  globalThis.MIN_EPISODE_SECONDS = MIN_EPISODE_SECONDS;
 }
 if (typeof module !== "undefined" && module.exports) {
   module.exports = {
@@ -128,6 +162,7 @@ if (typeof module !== "undefined" && module.exports) {
     parseHlsVariants,
     parseDashManifest,
     parseIsoDurationSeconds,
-    parseMediaManifest
+    parseMediaManifest,
+    findManifestProblem
   };
 }

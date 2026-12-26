@@ -81,7 +81,7 @@ window.YouTubeKit = (function () {
       button.setAttribute('aria-pressed', String(i === current));
       button.addEventListener('click', () => {
         [...box.children].forEach((node, j) => node.setAttribute('aria-pressed', String(j === i)));
-        window.playSynth?.('click');
+        window.playTick?.(i);   // la línea engorda y la nota sube
         onPick(i);
       });
       return button;

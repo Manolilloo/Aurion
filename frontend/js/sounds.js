@@ -3,10 +3,15 @@
  *
  * Una sola familia: madera, papel y una kalimba en re mayor. Se dibujan una vez, muestra a muestra,
  * y luego solo se reproducen. Todas las notas casan entre sí: si dos coinciden, suenan a acorde.
+ *
+ * Quien tiene un gesto propio pide su sonido. Lo demás lo recoge `listen`: ningún botón, interruptor,
+ * barra ni casilla de texto se queda mudo aunque a nadie se le ocurriera ponérselo.
  */
 window.AurionSounds = (function () {
   const NOTE = { D4: 293.66, A4: 440, D5: 587.33, 'F#5': 739.99, A5: 880 };
   const REPEAT_MS = 55;
+  // Pentatónica de re: se puede recorrer deprisa y en cualquier orden sin que nada desafine
+  const SCALE = [1, 9 / 8, 5 / 4, 3 / 2, 5 / 3, 2, 9 / 4, 5 / 2];
 
   /** Suma a `out` una lámina golpeada: cada armónico [múltiplo, fuerza, segundos] se apaga a su ritmo. */
   function strike(out, rate, { at = 0, freq, gain, attack, partials }) {
@@ -76,8 +81,55 @@ window.AurionSounds = (function () {
         strike(out, rate, { at: i * .12, freq: NOTE[name], gain, attack: .005, partials: kalimba(decay) });
       });
       room(out, rate, .11);
+    } },
+    // Pasar de una cosa a la siguiente: una lámina rozada, más aguda cuanto más lejos
+    tick: { seconds: .3, draw(out, rate) {
+      strike(out, rate, { freq: NOTE.D5, gain: .115, attack: .003, partials: [[1, 1, .045], [2, .12, .02], [5.4, .03, .008]] });
+    } },
+    // Escribir: la uña en la madera
+    key: { seconds: .09, draw(out, rate) {
+      strike(out, rate, { freq: NOTE.D5, gain: .075, attack: .002, partials: [[1, 1, .012], [2.7, .3, .006]] });
+    } },
+    // Un interruptor: sube al encender y baja al apagar
+    on: { seconds: .3, draw(out, rate) {
+      strike(out, rate, { freq: NOTE.A4, gain: .19, attack: .0025, partials: wood });
+      strike(out, rate, { at: .06, freq: NOTE.D5, gain: .19, attack: .003, partials: kalimba(.04) });
+    } },
+    off: { seconds: .3, draw(out, rate) {
+      strike(out, rate, { freq: NOTE.D5, gain: .17, attack: .0025, partials: wood });
+      strike(out, rate, { at: .06, freq: NOTE.A4, gain: .19, attack: .003, partials: kalimba(.035) });
+    } },
+    // Arrancar la hoja de un día
+    leaf: { seconds: .16, draw(out, rate) {
+      brush(out, rate, { seconds: .11, gain: .3, low: 900, high: 3200 });
+    } },
+    // Pasar algo grande: un mes, una tanda de portadas
+    sweep: { seconds: .42, draw(out, rate) {
+      brush(out, rate, { seconds: .3, gain: .42, low: 350, high: 1700 });
+      strike(out, rate, { at: .17, freq: NOTE.A4, gain: .1, attack: .005, partials: [[1, 1, .05], [2.7, .12, .012]] });
+    } },
+    // Quitar o descartar: dos notas que caen
+    drop: { seconds: .5, draw(out, rate) {
+      strike(out, rate, { freq: NOTE.A4, gain: .17, attack: .003, partials: kalimba(.05) });
+      strike(out, rate, { at: .085, freq: NOTE.D4, gain: .2, attack: .004, partials: kalimba(.07) });
+    } },
+    // Sacar del tomo la lengüeta de una web
+    pop: { seconds: .16, draw(out, rate) {
+      const length = Math.round(.09 * rate);
+      for (let i = 0, phase = 0; i < length; i++) {
+        const t = i / length;
+        phase += 2 * Math.PI * (NOTE.D4 + (NOTE.A5 - NOTE.D4) * t * t) / rate;
+        out[i] += .24 * Math.sin(Math.PI * t) ** 1.5 * Math.sin(phase);
+      }
+    } },
+    // Una descarga que falla: avisa sin asustar
+    fail: { seconds: 1, draw(out, rate) {
+      strike(out, rate, { freq: NOTE['F#5'], gain: .15, attack: .006, partials: kalimba(.11) });
+      strike(out, rate, { at: .16, freq: NOTE.A4, gain: .19, attack: .006, partials: kalimba(.16) });
+      room(out, rate, .08);
     } }
   };
+  const NOTICES = new Set(['finish', 'fail']);
 
   /** El sonido como muestras, con el final llevado a cero para que no chasquee. */
   function render(type, rate) {
@@ -91,6 +143,7 @@ window.AurionSounds = (function () {
 
   let context = null;
   let turn = 0;
+  let asked = 0;   // cuántas veces se ha pedido un sonido, suene o no
   const buffers = {};
   const lastAt = {};
 
@@ -109,31 +162,95 @@ window.AurionSounds = (function () {
     if (next) window.requestIdleCallback?.(() => { bufferOf(next); prepare(); });
   }
 
-  const isMuted = type => (type === 'finish'
+  const isMuted = type => (NOTICES.has(type)
     ? window.SettingsModule?.getSettings?.()?.notifySound === false
     : !!window.__aurionMuteAudio);
 
-  /** `force` lo hace sonar aunque esté apagado: es el botón de escuchar de Ajustes. */
-  function play(type, force = false) {
-    if (!RECIPES[type] || (!force && isMuted(type))) return;
+  /** Sube por la escala y vuelve a bajar: una tira sin fin nunca salta de golpe de aguda a grave. */
+  function pitchOf(step) {
+    const lap = 2 * (SCALE.length - 1), at = ((Math.round(step) % lap) + lap) % lap;
+    return SCALE[Math.min(at, lap - at)];
+  }
+
+  /** Dice si ha sonado. `force` lo hace sonar aunque esté apagado: es el botón de escuchar de Ajustes. */
+  function play(type, force = false, speed = 0) {
+    asked += 1;
+    if (!RECIPES[type] || (!force && isMuted(type))) return false;
+    // Al pasar el ratón sin haber tocado nada aún, el navegador guarda los sonidos y los soltaría juntos
+    if (type === 'tick' && window.navigator?.userActivation?.hasBeenActive === false) return false;
     const now = performance.now();
-    if (now - (lastAt[type] ?? -Infinity) < REPEAT_MS) return;   // dos avisos del mismo clic
+    if (now - (lastAt[type] ?? -Infinity) < REPEAT_MS) return false;   // dos avisos del mismo clic
     lastAt[type] = now;
     context ||= new AudioContext();
     if (context.state === 'suspended') context.resume();
     const source = context.createBufferSource();
     source.buffer = bufferOf(type);
     // Ningún toque de madera suena igual que el anterior
-    if (type === 'click') source.playbackRate.value = [1, .965, 1.03, .985][turn++ % 4];
+    if (speed) source.playbackRate.value = speed;
+    else if (type === 'click' || type === 'key') source.playbackRate.value = [1, .965, 1.03, .985][turn++ % 4];
     source.connect(context.destination);
     source.start();
     prepare();
+    return true;
   }
 
-  return { play, render, types: Object.keys(RECIPES) };
+  /** La nota del lugar por el que se pasa: `step` es su puesto en la fila. */
+  const tick = step => play('tick', false, pitchOf(step));
+
+  // ---------------------------------------------------------------- lo que nadie ha pedido
+  const BUTTONS = 'button, a[href], summary, select, [role="button"], [role="tab"], [role="option"]';
+  const isText = node => !!node?.matches?.('textarea, input:not([type="range"], [type="checkbox"], [type="radio"], [type="button"])');
+
+  /** Cuando los demás ya han atendido el gesto, y solo si ninguno ha pedido un sonido. */
+  function ifSilent(act) {
+    const before = asked;
+    setTimeout(() => { if (asked === before) act(); });
+  }
+
+  function listen() {
+    window.addEventListener('click', event => {
+      const { target } = event;
+      // Un clic dado por programa no es del usuario, y las casillas suenan al cambiar
+      if (!event.isTrusted || !target?.closest || isText(target) || target.closest('label, input')) return;
+      if (target.closest(BUTTONS) || getComputedStyle(target).cursor === 'pointer') ifSilent(() => play('click'));
+    }, true);
+
+    window.addEventListener('change', event => {
+      const { target } = event;
+      if (!event.isTrusted) return;
+      if (target.type === 'checkbox') ifSilent(() => play(target.checked ? 'on' : 'off'));
+      else if (target.type === 'radio' || target.matches?.('select')) ifSilent(() => play('click'));
+    }, true);
+
+    const places = new WeakMap();
+    window.addEventListener('input', event => {
+      const { target } = event;
+      if (!event.isTrusted) return;
+      if (isText(target)) { ifSilent(() => play('key')); return; }
+      if (target.type !== 'range') return;
+      // Una barra recorre la escala de punta a punta
+      const low = Number(target.min || 0), high = Number(target.max || 100);
+      const place = Math.round((target.value - low) / (high - low || 1) * (SCALE.length - 1));
+      if (places.get(target) === place) return;
+      places.set(target, place);
+      ifSilent(() => tick(place));
+    }, true);
+
+    // Moverse con el teclado: suena si el foco ha cambiado de sitio
+    let walked = 0;
+    window.addEventListener('keydown', event => {
+      if (!event.isTrusted || !/^(Tab|Arrow|Home$|End$)/.test(event.key)) return;
+      const from = document.activeElement, way = event.shiftKey || /Left|Up|Home/.test(event.key) ? -1 : 1;
+      ifSilent(() => { if (document.activeElement !== from) tick(walked += way); });
+    }, true);
+  }
+  if (window.addEventListener) listen();
+
+  return { play, tick, render, types: Object.keys(RECIPES) };
 })();
 
 window.playSynth = window.AurionSounds.play;
+window.playTick = window.AurionSounds.tick;
 
 // Lo llama Python al terminar bien una cola
 window.onBatchFinished = () => window.AurionSounds.play('finish');

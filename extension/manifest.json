@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Aurion",
-  "version": "4.2.0",
+  "version": "5.4.0",
   "description": "Manda a Aurion el episodio o el vídeo de YouTube que estás viendo.",
   "icons": {
     "16": "icon16.png",
@@ -28,6 +28,23 @@
     "service_worker": "worker.js"
   },
   "content_scripts": [
+    {
+      "matches": [
+        "https://*/*"
+      ],
+      "include_globs": [
+        "https://*animeflv*",
+        "https://*jkanime*",
+        "https://*monoschinos*",
+        "https://*tioanime*",
+        "https://*veranime*",
+        "https://*animeav*"
+      ],
+      "js": [
+        "guard.js"
+      ],
+      "run_at": "document_start"
+    },
     {
       "matches": [
         "https://www.youtube.com/*"

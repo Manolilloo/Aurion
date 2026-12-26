@@ -8,8 +8,9 @@ import threading
 
 _LOG_LOCK = threading.Lock()
 _LOG_NAME = "download_diagnostics.jsonl"
-_ALLOWED_EVENTS = {"started", "completed", "failed", "cancelled"}
+_ALLOWED_EVENTS = {"started", "completed", "failed", "changed", "cancelled"}
 _ALLOWED_FIELDS = {
+    "reason",
     "protocol",
     "host",
     "host_class",
