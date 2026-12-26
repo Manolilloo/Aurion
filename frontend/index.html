@@ -11,6 +11,7 @@
   <link rel="stylesheet" href="css/youtube.css">
   <link rel="stylesheet" href="css/updates.css">
   <link rel="stylesheet" href="css/settings.css">
+  <link rel="stylesheet" href="css/panels.css">
 </head>
 
 <body class="mode-anime">
@@ -37,11 +38,6 @@
 
   <!-- BARRA SUPERIOR CUSTOM FRAMELESS -->
   <div class="top-nav" id="top-nav-bar">
-    <div class="sites-dock" id="sites-dock">
-      <div class="sites-trigger">SITIOS ▶</div>
-      <div class="sites-items-box" id="sites-items-box"></div>
-    </div>
-
     <div class="switch-center-anchor">
       <div class="matrix-switch-cluster">
         <div class="matrix-switch" id="btn-switch-mode" title="Cambiar modo (Atajo: TAB)">
@@ -49,7 +45,6 @@
           <div class="matrix-opt active" id="mode-anime">ANIME</div>
           <div class="matrix-opt" id="mode-youtube">YOUTUBE</div>
         </div>
-        <span class="hotkey-pill" title="Pulsa TAB para alternar modo">TAB</span>
       </div>
     </div>
 
@@ -67,8 +62,8 @@
         </svg>
       </button>
 
-      <!-- BOTÓN HISTORIAL Y BASE DE DATOS SQLITE -->
-      <button class="liquid-help-btn" id="btn-history-modal" title="Historial de Descargas y Estadísticas (SQLite)">
+      <!-- HISTORIAL -->
+      <button class="liquid-help-btn" id="btn-history-modal" title="Historial" aria-label="Historial">
         <span class="liquid-help-glow"></span>
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" style="color: var(--color-accent-1);">
           <path d="M3 3v5h5"></path>
@@ -119,32 +114,38 @@
 
   <main class="an" id="anime-stage" aria-label="Anime">
     <header class="an-head">
-      <div class="an-search" id="an-search" role="search">
-        <svg class="an-ic" aria-hidden="true"><use href="#ic-search"/></svg>
-        <input class="an-q" id="an-q" type="text" title="Atajo: /" aria-keyshortcuts="/" role="combobox" aria-label="Buscar un anime" aria-expanded="false"
-          aria-controls="an-fan" aria-autocomplete="list" placeholder="Busca un anime" autocomplete="off" spellcheck="false" maxlength="200">
-        <button class="an-iconbtn" id="an-q-clear" type="button" aria-label="Cerrar la búsqueda" hidden>
-          <svg class="an-ic" aria-hidden="true"><use href="#ic-close"/></svg>
-        </button>
+      <!-- En ventanas anchas sube a la barra de arriba -->
+      <div class="an-bar">
+        <div class="an-search" id="an-search" role="search">
+          <svg class="an-ic" aria-hidden="true"><use href="#ic-search"/></svg>
+          <input class="an-q" id="an-q" type="text" title="Atajo: /" aria-keyshortcuts="/" role="combobox" aria-label="Buscar un anime" aria-expanded="false"
+            aria-controls="an-fan" aria-autocomplete="list" placeholder="Busca un anime" autocomplete="off" spellcheck="false" maxlength="200">
+          <button class="an-iconbtn" id="an-q-clear" type="button" aria-label="Cerrar la búsqueda" hidden>
+            <svg class="an-ic" aria-hidden="true"><use href="#ic-close"/></svg>
+          </button>
+        </div>
+        <div class="an-doors">
+          <button class="an-door" id="an-door-discover" type="button" title="Descubrir anime">
+            <span class="an-door-strip" id="an-door-strip" aria-hidden="true"><i></i><i></i><i></i></span><span>Descubrir</span>
+          </button>
+          <button class="an-door" id="an-door-calendar" type="button" title="Calendario de estrenos">
+            <span class="an-door-leaf" aria-hidden="true"><small id="an-door-month"></small><b id="an-door-day"></b></span><span>Estrenos</span>
+          </button>
+          <button class="an-door an-door-waiting" id="an-door-waiting" type="button" aria-haspopup="dialog" hidden>
+            <span class="an-waiting-art" id="an-waiting-art" aria-hidden="true"></span><b class="an-waiting-count" id="an-waiting-count"></b><span>Sin confirmar</span>
+          </button>
+        </div>
       </div>
-      <!-- El tocadiscos: opening de la serie activa -->
-      <div class="an-doors">
-        <button class="an-door" id="an-door-discover" type="button">
-          <span class="an-door-strip" id="an-door-strip" aria-hidden="true"><i></i><i></i><i></i></span><span>Descubrir</span>
-        </button>
-        <button class="an-door" id="an-door-calendar" type="button" title="Calendario de estrenos">
-          <span class="an-door-leaf" aria-hidden="true"><small id="an-door-month"></small><b id="an-door-day"></b></span><span>Estrenos</span>
-        </button>
-      </div>
-      <div class="an-deck" id="an-deck" role="group" aria-label="Opening de la serie" hidden>
+      <!-- El tocadiscos: openings y endings de la serie activa -->
+      <div class="an-deck" id="an-deck" role="group" aria-label="Música de la serie" hidden>
         <div class="an-deck-ctl">
-          <button class="an-iconbtn an-deck-prev" id="an-deck-prev" type="button" aria-label="Opening anterior"><svg class="an-ic" aria-hidden="true"><use href="#ic-skip"/></svg></button>
-          <button class="an-iconbtn" id="an-deck-next" type="button" aria-label="Opening siguiente"><svg class="an-ic" aria-hidden="true"><use href="#ic-skip"/></svg></button>
+          <button class="an-iconbtn an-deck-prev" id="an-deck-prev" type="button"><svg class="an-ic" aria-hidden="true"><use href="#ic-skip"/></svg></button>
+          <button class="an-iconbtn" id="an-deck-next" type="button"><svg class="an-ic" aria-hidden="true"><use href="#ic-skip"/></svg></button>
           <button class="an-iconbtn an-deck-mute" id="an-deck-mute" type="button"><svg class="an-ic" aria-hidden="true"><use href="#ic-sound"/></svg><svg class="an-ic" aria-hidden="true"><use href="#ic-silent"/></svg></button>
           <input class="an-deck-volume" id="an-deck-volume" type="range" min="0" max="100" step="1" aria-label="Volumen de la música">
         </div>
         <div class="an-deck-text">
-          <p class="an-deck-top"><span class="an-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span id="an-deck-tag"></span></p>
+          <p class="an-deck-top"><span class="an-eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span><span id="an-deck-tag"></span><span class="an-deck-kinds" id="an-deck-kinds" role="group" aria-label="Qué suena"><button type="button" data-kind="OP">Opening</button><button type="button" data-kind="ED">Ending</button></span></p>
           <p class="an-deck-title" id="an-deck-title"></p>
           <p class="an-deck-artist" id="an-deck-artist"></p>
         </div>
@@ -236,7 +237,7 @@
         <button class="an-btn" id="an-seasons" type="button" hidden>
           <svg class="an-ic" aria-hidden="true"><use href="#ic-books"/></svg><span>Temporadas</span>
         </button>
-        <span class="an-summary" id="an-summary"></span>
+        <span class="an-summary" id="an-summary"><span></span><span></span></span>
       </div>
     </section>
 
@@ -247,6 +248,7 @@
         <span class="an-count" id="an-queue-count"></span>
         <button class="an-btn" id="an-clear" type="button" hidden>Vaciar</button>
       </div>
+      <div class="an-fails" id="an-fails" role="group" aria-label="Episodios que han fallado" hidden></div>
       <ol class="an-tasks" id="an-tasks"></ol>
     </section>
 
@@ -303,11 +305,12 @@
       <div class="an-spread-back" id="an-spread-back"></div>
       <h2 class="an-sr" id="an-spread-title"></h2>
       <div class="an-tome" id="an-tome">
-        <div class="an-leaf an-leaf-left" aria-hidden="true"><i></i><i></i><i></i></div>
+        <div class="an-leaf an-leaf-left" aria-hidden="true"><i><b></b></i><i><b></b></i><i><b></b></i></div>
         <div class="an-tome-cover" id="an-tome-cover" aria-hidden="true">
           <div class="an-tome-front" id="an-tome-front"></div>
-          <div class="an-leaf an-leaf-right"><i></i></div>
+          <div class="an-leaf an-leaf-right"><i><b></b></i></div>
         </div>
+        <div class="an-flip" aria-hidden="true"></div><div class="an-flip" aria-hidden="true"></div>
         <div class="an-tome-sites" id="an-sites"></div>
         <button class="an-tome-close" id="an-tome-close" type="button" aria-label="Cerrar el tomo"><svg class="an-ic" aria-hidden="true"><use href="#ic-close"/></svg></button>
       </div>
@@ -332,7 +335,7 @@
           <div class="an-seg an-seg-small" id="an-shelf-sort" role="group" aria-label="Ordenar series"></div>
         </div>
       </div>
-      <div class="an-board" id="an-board" tabindex="-1"></div>
+      <div class="an-board" id="an-board" data-fade tabindex="-1"></div>
     </section>
 
     <!-- RESULTADOS -->
@@ -394,7 +397,7 @@
       </div>
       <div class="ac-month">
         <div class="ac-week" aria-hidden="true"><span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span><span>Dom</span></div>
-        <div class="ac-grid" id="ac-grid" role="group" aria-label="Días del mes"></div>
+        <div class="ac-grid" id="ac-grid" data-swipe="150" role="group" aria-label="Días del mes"></div>
         <div class="ac-error"><p>AniList no responde.</p><button class="ad-btn is-main" id="ac-retry" type="button">Volver a probar</button></div>
       </div>
     </section>
@@ -402,15 +405,11 @@
     <section class="an-results" id="an-results" aria-label="Resultados de la búsqueda" hidden>
       <div class="an-results-bar">
         <p class="an-results-count" id="an-results-count"></p>
-        <div class="an-pager" id="an-results-pager" hidden>
-          <button class="an-iconbtn" id="an-page-prev" type="button" aria-label="Anteriores"><svg class="an-ic" aria-hidden="true"><use href="#ic-next"/></svg></button>
-          <button class="an-iconbtn" id="an-page-next" type="button" aria-label="Siguientes"><svg class="an-ic" aria-hidden="true"><use href="#ic-next"/></svg></button>
-        </div>
         <div class="an-seg an-seg-small" id="an-results-filter" role="group" aria-label="Filtrar resultados"></div>
         <div class="an-seg an-seg-small" id="an-results-sort" role="group" aria-label="Ordenar resultados"></div>
       </div>
-      <div class="an-animes" id="an-results-animes" role="group" aria-label="Animes encontrados" hidden></div>
-      <div class="an-fan" id="an-fan" role="listbox" aria-label="Series encontradas"></div>
+      <div class="an-animes" id="an-results-animes" data-fade role="group" aria-label="Animes encontrados" hidden></div>
+      <div class="an-fan" id="an-fan" data-fade role="listbox" aria-label="Series encontradas"></div>
       <div class="an-pick" id="an-pick"></div>
     </section>
 
@@ -687,44 +686,44 @@
   </div>
 
   <!-- MODAL HUD INTELIGENTE -->
-  <div class="modal-backdrop" id="match-modal-backdrop">
-    <div class="modal-glass-card" id="match-modal-card">
-      <div class="modal-header">
-        <span class="modal-badge">TRANSMISIÓN DETECTADA</span>
-        <button class="modal-btn-close" id="modal-btn-dismiss">✕</button>
-      </div>
-
-      <div class="modal-proposal-box">
-        <div class="modal-proposal-thumb" id="modal-prop-thumb"></div>
-        <div class="modal-proposal-details">
-          <div class="modal-proposal-sub" id="modal-prop-sub">COINCIDENCIA
-            ENCONTRADA:</div>
-          <div class="modal-proposal-title" id="modal-prop-title">Buscando...</div>
-          <div class="modal-proposal-meta" id="modal-prop-meta">Calculando
-            compatibilidad...</div>
-        </div>
-      </div>
-
-      <p class="modal-proposal-warning" id="modal-prop-warning" hidden></p>
-
-      <div class="modal-actions" id="modal-initial-actions">
-        <button class="modal-btn modal-btn-confirm" id="modal-btn-confirm">✔
-          SÍ, ES CORRECTO</button>
-        <button class="modal-btn modal-btn-correct" id="modal-btn-show-search">✏ CORREGIR TÍTULO</button>
-      </div>
-
-      <div class="modal-manual-section" id="modal-manual-section">
-        <div class="modal-manual-inner">
-          <div class="search-container" style="margin-top: 10px; position: relative;">
-            <input type="text" class="search-input" id="modal-search-input" placeholder="Escribe el nombre real..."
-              autocomplete="off">
-            <div class="search-suggestions" id="modal-suggestions"></div>
+  <!-- LLEGA UN EPISODIO: el tomo entra y abre su panel (css/panels.css + js/modules/arrival_view.js) -->
+  <section class="modal-backdrop rx" id="match-modal-backdrop" role="dialog" aria-label="Ha llegado un episodio">
+    <div class="rx-panel">
+      <button class="pk-close" id="rx-close" type="button" title="Dejar para luego" aria-label="Dejar para luego"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+      <div class="rx-main">
+        <h1 id="rx-title"></h1>
+        <div class="rx-mid">
+          <div class="rx-ep">
+            <div class="rx-number" id="rx-number" aria-live="polite"></div>
+            <div class="rx-steps">
+              <button id="rx-more-ep" type="button" aria-label="Episodio siguiente"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+              <button id="rx-less" type="button" aria-label="Episodio anterior"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+            </div>
+          </div>
+          <div class="rx-side">
+            <div class="rx-chapters" id="rx-chapters" role="group" aria-label="Episodios que han llegado" hidden></div>
+            <div class="rx-seasons" id="rx-seasons" role="group" aria-label="Episodios que se añaden" hidden></div>
+            <p class="rx-facts"><b id="rx-quality"></b><span id="rx-size"></span><span id="rx-site"></span></p>
+            <p class="rx-warning" id="rx-warning" hidden></p>
+            <button class="rx-go" id="rx-go" type="button"><span>Añadir a la cola</span><kbd>Intro</kbd></button>
+            <div class="rx-extra">
+              <button id="rx-all" type="button" hidden></button>
+              <button id="rx-drop" type="button">Descartar</button>
+            </div>
           </div>
         </div>
       </div>
-
+      <div class="rx-shelf" id="rx-shelf">
+        <div class="rx-shelf-head"><h2>¿Es otra?</h2><label class="pk-find"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="rx-search" type="search" placeholder="Escribe el nombre" autocomplete="off" spellcheck="false" aria-label="Buscar otra serie"></label></div>
+        <div class="rx-picks" id="rx-picks" data-fade data-snap role="group" aria-label="Series parecidas"></div>
+      </div>
     </div>
-  </div>
+    <div class="rx-pile" id="rx-pile" role="group" aria-label="Series sin confirmar" hidden></div>
+    <div class="rx-scene" aria-hidden="true"><div class="rx-sway"><div class="rx-tome" id="rx-tome">
+      <div class="rx-page"></div><div class="rx-spine"><b id="rx-spine"></b></div>
+      <div class="rx-front"><span class="rx-blank" id="rx-blank"></span><img id="rx-art" alt="" hidden><i class="rx-seal" id="rx-seal"></i></div>
+    </div></div></div>
+  </section>
 
   <!-- AJUSTES: cinco lomos que se corren como puertas (css/settings.css + js/modules/settings_view.js) -->
   <section class="st" id="settings" role="dialog" aria-label="Ajustes" hidden>
@@ -837,12 +836,12 @@
         <section class="st-sound" id="st-card-sound">
           <button class="st-bars" id="st-hear-sound" type="button" aria-label="Escuchar los botones"></button>
           <label class="st-switch"><b>Al usar Aurion</b><input id="st-sound" type="checkbox"><i></i></label>
-          <p class="st-note">Botones, páginas y cambios de sección. La música de los openings va aparte.</p>
+          <p class="st-note">Todo lo que tocas: botones, páginas, barras y al escribir. La música de los openings va aparte.</p>
         </section>
         <section class="st-sound" id="st-card-notify">
           <button class="st-bars" id="st-hear-notify" type="button" aria-label="Escuchar el aviso de descarga terminada"></button>
           <label class="st-switch"><b>Al terminar una descarga</b><input id="st-notify" type="checkbox"><i></i></label>
-          <p class="st-note">Cuatro notas cuando se acaba la cola, aunque lo demás esté en silencio.</p>
+          <p class="st-note">Cuatro notas cuando se acaba la cola y dos que bajan si algo falla, aunque lo demás esté en silencio.</p>
         </section>
       </div>
     </article>
@@ -939,7 +938,7 @@
           <li class="xt-step" data-step="drop">
             <h3>Arrastra la extensión</h3>
             <div class="xt-more-text">
-              <div class="xt-drag" id="xt-drag"><i aria-hidden="true"></i><b>Cógeme y suéltame en la página de <span data-xt-name></span></b></div>
+              <div class="xt-drag" id="xt-drag" data-no-drag><i aria-hidden="true"></i><b>Cógeme y suéltame en la página de <span data-xt-name></span></b></div>
               <p class="xt-wait" role="status"><i></i><span id="xt-wait-text"></span></p>
               <button class="xt-link" id="xt-refolder" type="button">Abrir la carpeta en Windows</button></div>
           </li>
@@ -974,6 +973,7 @@
   </div>
 
   <!-- Módulos específicos -->
+  <script src="js/modules/glide.js"></script>
   <script src="js/sounds.js"></script>
   <script src="js/animations.js"></script>
   <script src="js/modules/youtube_kit.js"></script>
@@ -993,6 +993,9 @@
   <script src="js/modules/companion.js"></script>
   <script src="js/modules/extension_setup.js"></script>
   <script src="js/modules/anime_library.js"></script>
+  <script src="js/modules/anime_queue.js"></script>
+  <script src="js/modules/anime_failures.js"></script>
+  <script src="js/modules/anime_time.js"></script>
   <script src="js/modules/anime_motion.js"></script>
   <script src="js/modules/anime_scenery.js"></script>
   <script src="js/modules/anime_options.js"></script>
@@ -1001,57 +1004,30 @@
   <script src="js/modules/anime_saga.js"></script>
   <script src="js/modules/anime_discover.js"></script>
   <script src="js/modules/anime_calendar.js"></script>
+  <script src="js/modules/tome_scenes.js"></script>
   <script src="js/modules/anime_view.js"></script>
   <script src="js/modules/anime.js"></script>
+  <script src="js/modules/panel_kit.js"></script>
+  <script src="js/modules/arrival_view.js"></script>
+  <script src="js/modules/series_plan.js"></script>
   <script src="js/modules/extension_bridge.js"></script>
 
-  <!-- MODAL HUD: HISTORIAL DE DESCARGAS Y TELEMETRÍA SQLITE -->
-  <div id="history-modal-overlay" class="modal-backdrop" style="z-index: 999998;">
-    <div class="history-modal-card">
-      <div class="history-modal-header">
-        <div style="display: flex; align-items: center; gap: 12px;">
-          <div class="settings-icon-badge">🗄️</div>
-          <div>
-            <h3 style="font-size: 16px; font-weight: 900; color: #fff; letter-spacing: 0.6px; margin: 0;">HISTORIAL DE DESCARGAS</h3>
-            <span style="font-size: 11px; font-weight: 700; color: var(--color-accent-1);">Motor SQLite3 Persistente • Biblioteca Local</span>
-          </div>
-        </div>
-        <button id="history-modal-close" class="settings-close-x">✕</button>
+  <!-- HISTORIAL: una tira por serie (css/panels.css + js/modules/history.js) -->
+  <section class="modal-backdrop hs" id="history-modal-overlay" role="dialog" aria-label="Historial">
+    <aside class="hs-rail" id="hs-rail">
+      <h1>Historial</h1>
+      <p class="hs-total"><b id="hs-size"></b><span id="hs-count"></span></p>
+      <label class="pk-find"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="hs-search" type="search" placeholder="Buscar" autocomplete="off" spellcheck="false" aria-label="Buscar en el historial"></label>
+      <div class="hs-filter" id="hs-filter" role="group" aria-label="Qué se ve">
+        <button type="button" data-filter="all" aria-pressed="true">Todo</button><button type="button" data-filter="anime" aria-pressed="false">Anime</button><button type="button" data-filter="youtube" aria-pressed="false">YouTube</button>
       </div>
+      <div class="hs-undo" id="hs-undo" role="status"></div>
+      <div class="hs-clear" id="hs-clear"></div>
+    </aside>
+    <div class="hs-list" id="hs-list"></div>
+    <button class="pk-close" id="history-modal-close" type="button" aria-label="Cerrar el historial"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+  </section>
 
-      <!-- TARJETAS DE ESTADÍSTICAS GLOBALES SQL -->
-      <div class="history-stats-grid">
-        <div class="history-stat-box">
-          <span class="history-stat-label">TOTAL DESCARGADOS</span>
-          <strong class="history-stat-value" id="hist-stat-count">0</strong>
-        </div>
-        <div class="history-stat-box">
-          <span class="history-stat-label">VOLUMEN EN DISCO</span>
-          <strong class="history-stat-value" id="hist-stat-size" style="color: var(--color-accent-1);">0 MB</strong>
-        </div>
-        <div class="history-stat-box">
-          <span class="history-stat-label">ANIME / YOUTUBE</span>
-          <strong class="history-stat-value" id="hist-stat-breakdown" style="font-size: 14px;">0 • 0 • 0</strong>
-        </div>
-      </div>
-
-      <!-- BARRA DE FILTROS Y BÚSQUEDA -->
-      <div class="history-toolbar">
-        <input type="text" id="history-search-input" class="search-input" placeholder="Buscar en tu biblioteca descargada..." style="flex: 1; height: 38px !important; border-radius: 12px !important;">
-        <div class="history-filter-pills" id="history-filter-pills">
-          <button class="hist-pill active" data-filter="all">TODOS</button>
-          <button class="hist-pill" data-filter="anime">ANIME</button>
-          <button class="hist-pill" data-filter="youtube">YOUTUBE</button>
-        </div>
-        <button id="btn-clear-history" class="btn-neu" style="height: 38px; padding: 0 14px; border-radius: 12px !important; color: #f87171 !important;" title="Vaciar registro de base de datos">🗑 Vaciar</button>
-      </div>
-
-      <!-- LISTA DE ELEMENTOS DESCARGADOS -->
-      <div class="history-list-container" id="history-list-container"></div>
-    </div>
-  </div>
-
-  <!-- Módulo de Historial SQLite -->
   <script src="js/modules/history.js"></script>
 
   <!-- Orquestador principal -->

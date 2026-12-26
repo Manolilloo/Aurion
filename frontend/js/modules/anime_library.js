@@ -11,7 +11,12 @@
   const CACHE_KEY = 'aurion_anime_covers_v1';
   const PALETTE_KEY = 'aurion_anime_palettes_v1';
   const CACHE_LIMIT = 300;
-  const LOOKUP_GAP_MS = 750; // AniList limita las peticiones por minuto
+  // AniList admite 30 peticiones por minuto: tras las primeras se va despacio, para que siempre
+  // quede sitio para la serie que se busca a mano o que llega de la web
+  const LOOKUP_GAP_MS = 750;
+  const SLOW_GAP_MS = 4000;
+  const QUICK_LOOKUPS = 8;
+  const NO_ANSWER_MS = 60000;
 
   const STATUS_LABELS = {
     'EN EMISIÓN': 'En emisión',
@@ -115,6 +120,25 @@
     });
   }
 
+  /**
+   * Episodios en disco de una entrega. Los de una temporada se reconocen por su número de corrido
+   * (el 1100 es de la 22, esté en la carpeta que esté) o, si la web los numera desde 1, por su carpeta.
+   */
+  function ownedOf(groups, item) {
+    const key = normalizeTitle(item.title);
+    const mine = (groups || []).filter(group => normalizeTitle(group.title) === key);
+    if (!item.first) return mine.reduce((sum, group) => sum + group.episodes.length, 0);
+    const volumes = item.volumes || [item];
+    return mine.reduce((sum, group) => {
+      const folder = group.season > 1 ? volumes.find(volume => volume.season === group.season) : null;
+      return sum + group.episodes.filter(({ number }) => {
+        if (number === null) return false;
+        if (folder && number < folder.first) return folder.season === item.season;
+        return number >= item.first && (!item.last || number <= item.last);
+      }).length;
+    }, 0);
+  }
+
   function arrangeShelf(groups, { sort = 'recent', activeKey = '' } = {}) {
     const byTitle = (a, b) => a.title.localeCompare(b.title, 'es', { sensitivity: 'base' }) || a.season - b.season;
     const order = {
@@ -123,6 +147,33 @@
       size: (a, b) => b.bytes - a.bytes || byTitle(a, b)
     }[sort];
     return [...groups].sort((a, b) => (b.key === activeKey) - (a.key === activeKey) || order(a, b));
+  }
+
+  /** El anime al que pertenece una entrega: "Overlord II" y "Overlord Season 4" son Overlord. */
+  function familyName(title) {
+    const text = String(title || '').trim();
+    const short = text
+      .replace(/\s*[:–-]?\s*\b(?:the\s+)?(?:final\s+season|temporada\s+final)\b.*$/i, '')
+      .replace(/\s*[:–-]?\s*\b\d{1,2}(?:st|nd|rd|th|ª|a)\s+(?:season|temporada)\b.*$/i, '')
+      .replace(/\s*[:–-]?\s*\b(?:season|temporada|part|parte|cour)\s*\d{1,2}\b.*$/i, '')
+      .replace(/\s(?:II|III|IV)(?=$|[\s:]).*$/, '')
+      .replace(/(?<!\b(?:movie|film|pel[ií]cula|no\.?))\s[2-9]$/i, '')
+      .split(/:\s|\s[–-]\s/)[0].trim();
+    return short.length > 2 ? short : text;
+  }
+
+  /** Las temporadas de un mismo anime juntas y en orden: [{ title, groups }]. Manda el orden de `groups`. */
+  function families(groups) {
+    const found = new Map();
+    groups.forEach(group => {
+      const title = familyName(group.title), key = normalizeTitle(title) || title;
+      if (!found.has(key)) found.set(key, { title, groups: [] });
+      found.get(key).groups.push(group);
+    });
+    return [...found.values()].map(family => ({
+      title: family.groups.length > 1 ? family.title : family.groups[0].label,
+      groups: family.groups.sort((a, b) => a.season - b.season || a.title.localeCompare(b.title, 'es', { sensitivity: 'base' }))
+    }));
   }
 
   /** AniList sirve la misma portada en tres tamaños; la mediana basta para miniaturas. */
@@ -229,25 +280,26 @@
 
   async function work() {
     isWorking = true;
-    while (pending.length) {
+    const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
+    for (let done = 1; pending.length; done += 1) {
       const job = pending[0];
-      let match = null;
-      try {
-        match = pickMatch(job.title, await root.pyCall('search_media', 'anime', job.title));
-      } catch (_) { /* sin red: se reintenta en el próximo arranque */ }
+      let found = null;
+      try { found = await root.pyCall('search_media', 'anime', job.title); } catch (_) { /* como sin respuesta */ }
+      if (!found) { await wait(NO_ANSWER_MS); continue; } // sin red o sin cupo: la misma, más tarde
+      const match = pickMatch(job.title, found);
       pending.shift();
       missing.add(job.key); // una consulta por serie y sesión, tenga o no color en AniList
       if (match) {
         remember(job.title, { ...match, image: coverFor(job.title)?.image || match.image });
         job.onFound?.(job.key);
       }
-      if (pending.length) await new Promise(resolve => setTimeout(resolve, LOOKUP_GAP_MS));
+      if (pending.length) await wait(done < QUICK_LOOKUPS ? LOOKUP_GAP_MS : SLOW_GAP_MS);
     }
     isWorking = false;
   }
 
   return {
-    normalizeTitle, parseTaskTitle, parseMeta, seriesKey, groupFiles, arrangeShelf, thumbUrl, pickMatch,
+    normalizeTitle, parseTaskTitle, parseMeta, seriesKey, groupFiles, ownedOf, arrangeShelf, familyName, families, thumbUrl, pickMatch,
     searchNames, portalSearchUrl, remember, coverFor, detailsFor, artOf, paletteFor, requestCover
   };
 });

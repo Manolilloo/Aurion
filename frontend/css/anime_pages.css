@@ -21,12 +21,20 @@
 .an-door-leaf small { width: 100%; background: var(--an-seal); color: var(--an-paper); font-size: 9.5px; line-height: 12px; text-align: center; text-transform: capitalize; }
 .an-door-leaf b { font: 400 18px/24px var(--an-display); }
 @media (hover: hover) and (pointer: fine) {
-  .an .an-door:hover { background: var(--an-raised-2); }
+  .an .an-door:not(.an-door-waiting):hover { background: var(--an-raised-2); }
   .an-door:hover .an-door-strip i { width: 13px; }
   .an-door:hover .an-door-strip i:nth-child(3) { width: 24px; }
   .an-door:hover .an-door-leaf { transform: rotate(-5deg) translateY(1px); }
 }
+/* Lo que falta por confirmar va del color del papel, para que se vea */
+.an .an-door[hidden] { display: none; }
+.an .an-door-waiting { background: var(--an-paper-fill); color: var(--an-ink); box-shadow: inset 0 1px 0 oklch(1 0 0 / .4), 0 3px 0 var(--an-paper-edge); }
+.an-waiting-art { display: flex; padding-left: 10px; }
+.an-waiting-art i { width: 23px; height: 32px; margin-left: -10px; border-radius: 3px; background: var(--an-seal) 50% / cover; box-shadow: -2px 0 0 var(--an-paper-fill); }
+.an .an-waiting-count { font: 400 18px/1 var(--an-display); }
 .an:is(.is-searching, .is-saga) .an-doors { display: none; }
+/* Con episodios sin confirmar hay tres puertas: las otras dos se quedan en su dibujo y dejan sitio al vinilo */
+@media (max-width: 1500px) { .an-doors:has(> .an-door-waiting:not([hidden])) > .an-door:not(.an-door-waiting) { padding: 0 10px; } .an-doors:has(> .an-door-waiting:not([hidden])) > .an-door:not(.an-door-waiting) > span:last-child { display: none; } }
 @media (max-width: 1180px) { .an .an-door { padding: 0 10px; } .an-door > span:last-child { display: none; } }
 
 /* ---------- Lo común ---------- */
@@ -176,7 +184,6 @@ body.is-maximized .ad-stage { margin-inline: -64px; }
 .ac-row-text { min-width: 0; display: grid; gap: 2px; line-height: 1.28; }
 .ac-row-text b { font-size: 16px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
 .ac-row-text span { font-size: 14.5px; font-weight: 500; color: var(--an-ink-soft); }
-.ac-row-text .ac-row-warn { color: var(--an-seal); font-weight: 700; }
 .ac-row-side { display: grid; justify-items: end; gap: 4px; font-variant-numeric: tabular-nums; }
 .ac-row-side time { font-weight: 700; font-size: 15px; }
 .ac-row-side em { padding: 1px 8px 2px; border-radius: 7px; background: var(--an-seal); color: var(--an-paper); font-style: normal; font-weight: 700; font-size: 13px; }

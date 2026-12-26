@@ -35,7 +35,7 @@ window.YouTubeDownloads = (function () {
   function cancel() {
     if (!isRunning() || job.isCancelled) return;
     job.isCancelled = true;
-    window.playSynth?.('origami');
+    window.playSynth?.('drop');
     call('cancel_download_task', 'youtube_active');
     announce();
   }
@@ -50,6 +50,7 @@ window.YouTubeDownloads = (function () {
   window.onYouTubeProgress = event => {
     const part = job?.parts.find(item => item.id === event.id);
     if (!part) return;
+    if (event.state === 'error' && part.state !== 'error') window.playSynth?.('fail');
     part.state = event.state;
     part.percent = event.state === 'done' ? 100 : Math.max(part.percent, Math.min(99.4, event.percent || 0));
     if (event.state === 'download') Object.assign(part, { done: event.done, total: event.total, speed: event.speed });
@@ -72,8 +73,10 @@ window.YouTubeDownloads = (function () {
     job.isRunning = false;
     job.saved = batch.done;
     job.folder = batch.folder || '';
-    if (!batch.done) job.error = batch.error || parts.find(part => part.message)?.message || 'No se ha podido descargar.';
-    else {
+    if (!batch.done) {
+      job.error = batch.error || parts.find(part => part.message)?.message || 'No se ha podido descargar.';
+      if (!parts.some(part => part.state === 'error')) window.playSynth?.('fail');
+    } else {
       job.percent = 100;
       window.playSynth?.('finish');
     }

@@ -1,13 +1,14 @@
-importScripts("sites.js", "manifest_parser.js", "response_limits.js", "stream_classifier.js");
+importScripts("sites.js", "series.js", "artwork.js", "manifest_parser.js", "response_limits.js", "stream_classifier.js");
 
 // La misma que en manifest.json: así se nota si el navegador sigue usando el código de antes.
-const CODE_VERSION = '4.2.0';
+const CODE_VERSION = '5.4.0';
 
 const tabMediaData = {};
 const processedTabUrls = {};
 // Direcciones que son parte de otro vídeo ya listado: variantes, pistas y redirecciones.
 const hiddenTabUrls = {};
 const redirectedFrom = {};
+const frameLanguages = {};
 const MAX_PROCESSED_URLS_PER_TAB = 500;
 
 const VIDEO_STREAM_REGEX = /\.(m3u8|mpd)(\?|$)|[\/=](playlist|master|manifest|chunklist|index-f\d+)[^\/]*\.(m3u8|txt|mpd|urlset)/i;
@@ -46,6 +47,7 @@ async function forgetTab(tabId) {
   await mediaStateReady;
   delete tabMediaData[tabId];
   delete processedTabUrls[tabId];
+  delete frameLanguages[tabId];
   delete hiddenTabUrls[tabId];
   delete redirectedFrom[tabId];
   chrome.storage.session.remove(MEDIA_STATE_PREFIX + tabId).catch(() => {});
@@ -67,16 +69,16 @@ function resolveServerName(url, protocol = 'http', contentType = '') {
   if (u.includes('streamwish') || u.includes('wishembed') || u.includes('wish')) return 'STREAMWISH';
   if (u.includes('filelions') || u.includes('lion')) return 'FILELIONS';
   if (u.includes('vidhide') || u.includes('peytone') || u.includes('ryderjet')) return 'VIDHIDE';
-  if (u.includes('voe.sx') || u.includes('voe') || u.includes('launchrelay')) return 'VOE';
+  if (u.includes('voe') || u.includes('launchrelay') || u.includes('/engine/hls')) return 'VOE';
   if (u.includes('mp4upload')) return 'MP4UPLOAD';
   if (u.includes('streamtape') || u.includes('tapecontent')) return 'STREAMTAPE';
   if (u.includes('dood') || u.includes('d000d') || u.includes('ds2play')) return 'DOODSTREAM';
   if (u.includes('yourupload') || u.includes('vidcache')) return 'YOURUPLOAD';
   if (u.includes('ok.ru') || u.includes('okcdn') || u.includes('odnoklassniki')) return 'OKRU';
   if (u.includes('filemoon') || u.includes('moon') || u.includes('kerapoxy')) return 'FILEMOON';
-  if (u.includes('lulustream') || u.includes('luluvdo')) return 'LULUSTREAM';
+  if (/lulu|luplaylu|\.tnmr\./.test(u)) return 'LULUSTREAM';
   if (u.includes('vidguard') || u.includes('vgfplay') || u.includes('listeamed')) return 'VIDGUARD';
-  if (u.includes('mixdrop') || u.includes('mixdrp')) return 'MIXDROP';
+  if (/m[i1]?xdro?p|mxcontent/.test(u)) return 'MIXDROP';
   if (u.includes('fastream')) return 'FASTREAM';
   if (u.includes('uqload')) return 'UQLOAD';
   if (u.includes('upstream')) return 'UPSTREAM';
@@ -97,7 +99,7 @@ function resolveServerName(url, protocol = 'http', contentType = '') {
 // una regla temporal que solo afecta a esta dirección y a las peticiones de la extensión.
 let nextRefererRuleId = 1;
 
-async function addRefererRule(url, refererUrl) {
+async function addRefererRule(url, refererUrl, language) {
   try {
     const target = new URL(url);
     const referer = new URL(refererUrl);
@@ -107,6 +109,8 @@ async function addRefererRule(url, refererUrl) {
     if (referer.origin !== target.origin) {
       requestHeaders.push({ header: 'origin', operation: 'set', value: referer.origin });
     }
+
+    if (language) requestHeaders.push({ header: 'accept-language', operation: 'set', value: language });
 
     target.hash = '';
     const id = nextRefererRuleId++;
@@ -129,8 +133,8 @@ async function addRefererRule(url, refererUrl) {
   }
 }
 
-async function fetchWithReferer(url, refererUrl, options) {
-  const ruleId = await addRefererRule(url, refererUrl);
+async function fetchWithReferer(url, refererUrl, options, language = '') {
+  const ruleId = await addRefererRule(url, refererUrl, language);
   try {
     return await fetch(url, options);
   } finally {
@@ -140,7 +144,7 @@ async function fetchWithReferer(url, refererUrl, options) {
   }
 }
 
-async function inspectManifest(url, refererUrl = '') {
+async function inspectManifest(url, refererUrl = '', language = '') {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 3000);
 
@@ -155,7 +159,7 @@ async function inspectManifest(url, refererUrl = '') {
       headers: { 'Accept': '*/*' },
       signal: controller.signal,
       redirect: 'follow'
-    });
+    }, language);
 
     if (!resp.ok) {
       try { await resp.body?.cancel(); } catch (_) {}
@@ -171,7 +175,13 @@ async function inspectManifest(url, refererUrl = '') {
     // El timeout permanece activo durante toda la lectura y el cuerpo tiene un límite estricto.
     const text = await readBoundedResponseText(resp, 2 * 1024 * 1024);
 
-    return { ...parseMediaManifest(url, text), variants: parseHlsVariants(text, finalUrl.href) };
+    return {
+      ...parseMediaManifest(url, text),
+      variants: parseHlsVariants(text, finalUrl.href),
+      seconds: getHlsSeconds(text),
+      problem: findManifestProblem(url, text),
+      isChecked: true
+    };
   } catch (_) {
     return { res: 'Auto', bytes: 0 };
   } finally {
@@ -179,11 +189,64 @@ async function inspectManifest(url, refererUrl = '') {
   }
 }
 
+/*
+ * Una lista maestra solo dice qué calidades hay: lo que dura el vídeo, y si tiene algo dentro,
+ * está en una de ellas.
+ */
+async function inspectEpisode(url, refererUrl, language) {
+  const probe = await inspectManifest(url, refererUrl, language);
+  if (probe.problem || !probe.variants?.length) return probe;
+  const quality = await inspectManifest(probe.variants.find((variant) => !/index(?:-a\d+)+\./i.test(variant)) || probe.variants[0], refererUrl, language);
+  if (!quality.isChecked) return probe;
+  // El tamaño se había calculado para un episodio de 24 minutos.
+  const bytes = quality.seconds > 0 ? Math.round(probe.bytes * quality.seconds / 1440) : probe.bytes;
+  return { ...probe, bytes, problem: quality.problem };
+}
+
+// Un anuncio, una muestra o algo que no es un vídeo: fuera de la lista, y que no vuelva.
+function rejectMedia(tabId, url) {
+  hideUrls(tabId, [url]);
+  const known = tabMediaData[tabId] || [];
+  const next = known.filter((entry) => entry.url !== url);
+  if (next.length === known.length) return;
+  tabMediaData[tabId] = next;
+  saveTabMedia(tabId);
+  notifyTab(tabId);
+}
+
+// Menos que esto no es un episodio, ni siquiera uno de tres minutos.
+const MIN_VIDEO_BYTES = 4 * 1024 * 1024;
+const isTooSmall = (bytes) => bytes > 0 && bytes < MIN_VIDEO_BYTES;
+const isNotVideoType = (type) => /^(?:text|image|audio|font)\/|json|javascript/i.test(type || '');
+
+// La página del reproductor: Aurion le pide otro enlace si este caduca.
+async function getPlayerUrl(tabId, frameId) {
+  if (!frameId) return '';
+  try {
+    const frame = await chrome.webNavigation.getFrame({ tabId, frameId });
+    return /^https?:/i.test(frame?.url || '') ? frame.url : '';
+  } catch (_) {
+    return '';
+  }
+}
+
+// Filemoon mete el vídeo en un marco de otra web: se reconoce por los marcos que lo contienen.
+async function isFromByHand(tabId, frameId) {
+  try {
+    const frames = new Map((await chrome.webNavigation.getAllFrames({ tabId })).map((frame) => [frame.frameId, frame]));
+    for (let frame = frames.get(frameId), depth = 0; frame && depth < 8; frame = frames.get(frame.parentFrameId), depth += 1) {
+      if (AurionSeries.isByHand(frame.url)) return true;
+    }
+  } catch (_) {}
+  return false;
+}
+
 // El tamaño llega con las cabeceras, cuando la dirección ya se ha visto.
 function updateKnownBytes(tabId, url, bytes) {
   const sizes = processedTabUrls[tabId];
   if (!(bytes > 0) || sizes.get(url) === bytes) return;
   sizes.set(url, bytes);
+  if (isTooSmall(bytes)) return rejectMedia(tabId, url);
 
   const entry = (tabMediaData[tabId] || []).find((item) => item.url === url);
   if (!entry || entry.bytes === bytes) return;
@@ -351,9 +414,13 @@ async function registerDetectedStream(tabId, frameId, rawUrl, initiator = '', kn
   // Hay listas HLS que se llaman .txt; si no se pueden leer, siguen siendo HLS.
   let streamProtocol = isManifest && classification.protocol === 'http' ? 'hls' : classification.protocol;
   let probe = { res: 'Auto', bytes: videoBytes };
+  let isChecked = false;
+  if (isTooSmall(videoBytes)) return rejectMedia(tabId, effectiveUrl);
 
   if (isManifest) {
-    const mProbe = await inspectManifest(effectiveUrl, initiator || pageUrl);
+    const mProbe = await inspectEpisode(effectiveUrl, initiator || pageUrl, frameLanguages[tabId]?.get(frameId));
+    if (mProbe.problem) return rejectMedia(tabId, effectiveUrl);
+    isChecked = Boolean(mProbe.isChecked);
     if (mProbe.protocol === 'hls' || mProbe.protocol === 'dash') {
       streamProtocol = mProbe.protocol;
     }
@@ -368,14 +435,16 @@ async function registerDetectedStream(tabId, frameId, rawUrl, initiator = '', kn
           method: 'HEAD',
           signal: headController.signal,
           redirect: 'follow'
-        });
-        const cl = headResp.headers.get('content-length');
+        }, frameLanguages[tabId]?.get(frameId));
+        if (headResp.ok && isNotVideoType(headResp.headers.get('content-type'))) return rejectMedia(tabId, effectiveUrl);
+        const cl = headResp.ok ? headResp.headers.get('content-length') : null;
         if (cl && parseInt(cl, 10) > 0) probe.bytes = parseInt(cl, 10);
       } catch (_) {
       } finally {
         clearTimeout(headTimeout);
       }
       probe.bytes = seenUrls.get(effectiveUrl) || probe.bytes;
+      if (isTooSmall(probe.bytes)) return rejectMedia(tabId, effectiveUrl);
   }
 
   if (probe.res === 'Auto') {
@@ -387,9 +456,14 @@ async function registerDetectedStream(tabId, frameId, rawUrl, initiator = '', kn
   if (isHiddenUrl(tabId, effectiveUrl)) return;
   hideUrls(tabId, redirectedFrom[tabId]?.get(effectiveUrl) || []);
 
+  const [playerUrl, isByHand] = await Promise.all([getPlayerUrl(tabId, frameId), isFromByHand(tabId, frameId)]);
   await addMediaEntry(tabId, {
     url: effectiveUrl,
-    source: resolveServerName(effectiveUrl, streamProtocol, contentType),
+    source: isByHand ? 'Filemoon' : resolveServerName(effectiveUrl, streamProtocol, contentType),
+    playerUrl,
+    isByHand,
+    language: frameLanguages[tabId]?.get(frameId) || '',
+    isChecked,
     protocol: streamProtocol,
     kind: classification.kind,
     resolution: probe.res,
@@ -436,6 +510,19 @@ function onRequest(details) {
   }
 }
 
+/*
+ * Los idiomas que declara el navegador en ese marco. Brave los cambia un poco en cada web, y hay
+ * servidores que solo entregan el vídeo a quien los repite exactamente.
+ */
+function onSendHeaders({ tabId, frameId, requestHeaders }) {
+  if (isOtherTab(tabId)) return;
+  const language = (requestHeaders || []).find(({ name }) => name.toLowerCase() === 'accept-language')?.value;
+  if (!language) return;
+  const known = frameLanguages[tabId] ||= new Map();
+  if (known.size > 100) known.clear();
+  known.set(frameId, language);
+}
+
 // Una redirección es el mismo vídeo con otra dirección: se queda la definitiva.
 function onRedirect(details) {
   const { url, redirectUrl, tabId, type } = details;
@@ -457,16 +544,18 @@ function onHeaders(details) {
 
   let contentType = '';
   let contentLength = 0;
+  let totalLength = null;
 
   for (const h of responseHeaders) {
     const name = (h.name || '').toLowerCase();
     if (name === 'content-type') contentType = (h.value || '').toLowerCase();
     else if (name === 'content-length') contentLength = parseInt(h.value || '0', 10) || 0;
     else if (name === 'content-range' && h.value && h.value.includes('/')) {
-      const total = parseInt(h.value.split('/').pop(), 10);
-      if (total > contentLength) contentLength = total;
+      totalLength = parseInt(h.value.split('/').pop(), 10) || 0;
     }
   }
+  // De una respuesta por trozos solo vale el total: lo demás es lo que mide el trozo.
+  if (totalLength !== null) contentLength = totalLength;
 
   if (shouldIgnoreMediaUrl(url, contentType)) return;
 
@@ -477,7 +566,7 @@ function onHeaders(details) {
   if (classification.isAudioOnly) return;
   if (
     classification.isManifest
-    || (classification.isVideoCandidate && isVideoMime && contentLength > 1500 * 1024)
+    || (classification.isVideoCandidate && isVideoMime && (contentLength > 1500 * 1024 || processedTabUrls[tabId]?.has(url)))
     || isLargeBinaryVideo
   ) {
     registerDetectedStream(
@@ -491,6 +580,69 @@ function onHeaders(details) {
       documentId
     );
   }
+}
+
+// Lo que no se pudo mirar al detectarlo se mira ahora: a Aurion no le llega nada vacío.
+async function checkBeforeSending({ stream_url: url, page_url: pageUrl, protocol }) {
+  const refuse = () => { throw Object.assign(new Error('Este vídeo está vacío'), { isEmpty: true }); };
+  if (!/^https?:\/\//i.test(String(url || ''))) refuse();
+  const known = Object.values(tabMediaData).flat().find((entry) => entry.url === url);
+  if (known?.isChecked || !['hls', 'dash'].includes(protocol)) return;
+  if ((await inspectEpisode(url, pageUrl, known?.language)).problem) refuse();
+}
+
+// La página de VerAnime no puede leer el marco de sus reproductores, que es de otra web. Se devuelven
+// solo los servidores que Aurion sabe abrir, no la página. Las demás webs los llevan escritos.
+async function readServers(url, sender) {
+  if (!isSeriesTab(sender) || !/^https:\/\//i.test(String(url || ''))) throw new Error('Petición no válida');
+  const answer = await fetch(url, { credentials: 'omit', signal: AbortSignal.timeout(12000) });
+  if (!answer.ok) throw new Error(`HTTP ${answer.status}`);
+  return AurionSeries.readServers(await readBoundedResponseText(answer, 1024 * 1024));
+}
+
+/** La pestaña de una web de anime conocida, y no un marco de dentro. */
+function isSeriesTab(sender) {
+  return Boolean(sender.tab) && !sender.frameId && AurionSites.isAnimeHost(AurionSites.readHost(sender.tab.url || sender.url));
+}
+
+/** ¿Sigue ahí el vídeo? false solo si su reproductor dice que no; null si no se ha podido saber. */
+async function isPlayerAlive(url) {
+  // El de JKAnime lleva dentro el vídeo de ese episodio. Preguntarle gasta lo poco que deja pedir su web
+  if (url.includes('/jkplayer/')) return true;
+  try {
+    const mega = url.match(/^https:\/\/mega\.nz\/(?:embed|file)\/([\w-]+)/i);
+    if (mega) {
+      const answer = await fetch('https://g.api.mega.co.nz/cs', {
+        method: 'POST', credentials: 'omit', signal: AbortSignal.timeout(10000), body: JSON.stringify([{ a: 'g', p: mega[1] }])
+      });
+      const [found] = [].concat(JSON.parse(await readBoundedResponseText(answer, 64 * 1024)));
+      return typeof found === 'number' ? ([-9, -16].includes(found) ? false : null) : true;
+    }
+    // La página de Filemoon es igual haya vídeo o no: lo dice su ficha
+    const asked = AurionSeries.isByHand(url) ? url.replace(/\/e\/(\w+).*$/, '/api/videos/$1/embed/details') : url;
+    const answer = await fetch(asked, { credentials: 'omit', signal: AbortSignal.timeout(10000) });
+    if ([404, 410].includes(answer.status)) return false;
+    if (!answer.ok) return null;
+    const page = await readBoundedResponseText(answer, 512 * 1024);
+    // OK.ru contesta igual cuando lo ha quitado: solo si está trae las opciones de su reproductor
+    if (/^https:\/\/ok\.ru\//i.test(url)) return page.includes('flashvars');
+    return !AurionSeries.saysGone(page);
+  } catch (_) {
+    return null;
+  }
+}
+
+/** Basta con que uno funcione: se para en el primero. */
+async function anyAlive(players, sender) {
+  const list = (Array.isArray(players) ? players : []).filter((url) => typeof url === 'string' && (AurionSeries.isKnownPlayer(url) || AurionSeries.isByHand(url))).slice(0, 8);
+  if (!isSeriesTab(sender) || !list.length) throw new Error('Petición no válida');
+  let isUnknown = false;
+  for (const url of list) {
+    const isAlive = await isPlayerAlive(url);
+    if (isAlive) return true;
+    isUnknown ||= isAlive === null;
+  }
+  return isUnknown ? null : false;
 }
 
 async function readFont(name) {
@@ -541,11 +693,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       return false;
     }
 
-    deliverToAurion('/api/enqueue', payload, sender.tab?.id).then(
+    checkBeforeSending(payload).then(() => deliverToAurion('/api/enqueue', payload, sender.tab?.id)).then(
       () => sendResponse({ ok: true }),
       (error) => sendResponse({
         ok: false,
-        offline: !error?.status,
+        isEmpty: error?.isEmpty === true,
+        offline: !error?.status && !error?.isEmpty,
         error: error instanceof Error ? error.message : 'No se pudo enviar a Aurion'
       })
     );
@@ -554,6 +707,29 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.type === 'GET_MEDIA_INFO') {
     refreshTabMedia(msg.tabId).then(() => sendResponse({ mediaList: tabMediaData[msg.tabId] || [] }));
+    return true;
+  }
+
+  if (msg.type === 'AURION_SERVERS') {
+    readServers(msg.url, sender).then((languages) => sendResponse({ ok: true, languages }), () => sendResponse({ ok: false }));
+    return true;
+  }
+
+  // Qué temporadas tiene de verdad la serie y cuál está puesta en Aurion. Cerrado, no se abre para esto.
+  if (msg.type === 'AURION_SEASONS' && sender.tab) {
+    const { title, layout, episodes } = msg;
+    postToAurion('/api/seasons', { title, layout, episodes }, SEASONS_WAIT_MS).then((answer) => answer.json())
+      .then((guide) => sendResponse({ ok: guide?.status === 'ok', guide }), () => sendResponse({ ok: false }));
+    return true;
+  }
+
+  if (msg.type === 'AURION_ALIVE') {
+    anyAlive(msg.players, sender).then((isAlive) => sendResponse({ ok: true, isAlive }), () => sendResponse({ ok: false }));
+    return true;
+  }
+
+  if (msg.type === 'AURION_ART') {
+    AurionArtwork.toneOf(msg.url).then((tone) => sendResponse({ tone }));
     return true;
   }
 
@@ -587,6 +763,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 
   if (msg.type === 'DOM_VIDEO_SRC_FOUND' && sender.tab) {
     if (typeof msg.url === 'string' && /^https?:\/\//i.test(msg.url) && msg.url.length <= 8192) {
+      if (msg.seconds > 0 && msg.seconds < MIN_EPISODE_SECONDS) {
+        rejectMedia(sender.tab.id, msg.url);
+        return false;
+      }
       registerDetectedStream(sender.tab.id, sender.frameId || 0, msg.url, msg.frameUrl, 0, msg.url.includes('.m3u8'), '', sender.documentId);
     }
     return false;
@@ -664,6 +844,7 @@ const isOtherTab = (tabId) => tabId < 0 || (areSitesKnown && !siteTabs.has(tabId
 const VIDEO_REQUESTS = { urls: ['<all_urls>'], types: ['media', 'xmlhttprequest', 'object', 'other'] };
 const WATCHED_EVENTS = [
   [chrome.webRequest.onBeforeRequest, onRequest, VIDEO_REQUESTS],
+  [chrome.webRequest.onSendHeaders, onSendHeaders, VIDEO_REQUESTS, ['requestHeaders', 'extraHeaders']],
   [chrome.webRequest.onBeforeRedirect, onRedirect, VIDEO_REQUESTS],
   [chrome.webRequest.onHeadersReceived, onHeaders,
     { ...VIDEO_REQUESTS, types: [...VIDEO_REQUESTS.types, 'sub_frame'] }, ['responseHeaders']],
@@ -727,7 +908,7 @@ async function onTabUpdated(tabId, changeInfo) {
 
 async function injectInto(tabId, documentId, isTop) {
   const target = { tabId, documentIds: [documentId] };
-  const files = isTop ? ['frame.js', 'player_bar.js', 'content.js'] : ['frame.js'];
+  const files = isTop ? ['guard.js', 'players.js', 'frame.js', 'player_bar.js', 'series.js', 'series_sites.js', 'series_page.js', 'content.js'] : ['frame.js'];
   await Promise.allSettled([
     chrome.scripting.executeScript({ target, files: ['page_network_observer.js'], world: 'MAIN', injectImmediately: true }),
     chrome.scripting.executeScript({ target, files, injectImmediately: true })
@@ -925,11 +1106,12 @@ sayHello();
 const COOKIE_SYNC_ALARM = "aurion-youtube-cookie-sync";
 const COOKIE_SYNC_PERIOD_MINUTES = 3;
 const COOKIE_CLEAR_KEY = 'youtubeCookieClearPending';
+const SEASONS_WAIT_MS = 15000;     // Aurion puede tener que preguntar a AniList
 let cookieSyncInProgress = false;
 
-async function postToAurion(path, payload) {
+async function postToAurion(path, payload, waitMs = 5000) {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 5000);
+  const timeout = setTimeout(() => controller.abort(), waitMs);
   try {
     const response = await fetch(`http://127.0.0.1:6800${path}`, {
       method: 'POST',

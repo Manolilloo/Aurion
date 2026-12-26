@@ -161,6 +161,7 @@ window.YouTubeSection = (function () {
     const box = from ? boxOf(from) : null;
     const spot = box ? { x: box.x + box.width / 2, y: box.y + box.height / 2 } : {};
     entry.art = art;
+    window.playSynth?.('sweep');
     visit(entry, { from });
     if (entry.tone) return paint(entry.tone, { ...spot, art });
     const known = cover ? toneOf(cover) : null;
@@ -209,7 +210,7 @@ window.YouTubeSection = (function () {
     if (place.view === 'home') return;
     const next = trail.pop() || { view: 'home', tone: HOME };
     if (next.view === 'home') Browse.clear();
-    window.playSynth?.('click');
+    window.playSynth?.('origami');
     visit(next, { isBack: true });
     paint(next.tone || DEEP, { art: next.art });
   }
@@ -257,6 +258,7 @@ window.YouTubeSection = (function () {
   /** Aviso breve encima de la barra de abajo. */
   function say(text) {
     const box = $('yt-say');
+    window.playSynth?.('drop');
     box.textContent = text;
     box.classList.add('is-on');
     clearTimeout(sayTimer);

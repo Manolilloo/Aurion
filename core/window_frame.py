@@ -24,6 +24,7 @@ _VK_LBUTTON = 0x01
 _VK_RBUTTON = 0x02
 _SM_SWAPBUTTON = 23
 _SW_RESTORE = 9
+_FLASH_UNTIL_SEEN = 0x0000000E  # FLASHW_TRAY | FLASHW_TIMERNOFG
 
 
 def resized_rect(rect, edge, dx, dy, min_size):
@@ -400,6 +401,26 @@ def bring_to_front(window):
         form.Activate()
 
     run_on_ui(form, change)
+    return True
+
+
+class _FlashInfo(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.UINT), ("hwnd", wintypes.HWND), ("dwFlags", wintypes.DWORD), ("uCount", wintypes.UINT), ("dwTimeout", wintypes.DWORD)]
+
+
+def flash_taskbar(window):
+    """Hace parpadear el botón de la barra de tareas hasta que se mire la ventana. No la pone delante."""
+    form = getattr(window, "native", None)
+    if form is None or sys.platform != "win32":
+        return False
+
+    def flash():
+        user32 = ctypes.windll.user32
+        hwnd = wintypes.HWND(form.Handle.ToInt64())
+        if user32.GetForegroundWindow() != hwnd.value:
+            user32.FlashWindowEx(ctypes.byref(_FlashInfo(ctypes.sizeof(_FlashInfo), hwnd, _FLASH_UNTIL_SEEN, 3, 0)))
+
+    run_on_ui(form, flash)
     return True
 
 

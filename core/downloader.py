@@ -2,7 +2,9 @@ import os
 import sys
 import re
 import json
+import math
 import shutil
+import socket
 import threading
 import time
 import gc
@@ -13,11 +15,20 @@ import base64
 import codecs
 import struct
 import subprocess
+import tempfile
 import urllib.request
 from urllib.parse import urlparse
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 import yt_dlp
-from .validation import is_http_url, is_safe_task_id, sanitize_path_component
+from .validation import (
+    DEFAULT_LANGUAGE,
+    DEFAULT_USER_AGENT,
+    browser_language,
+    browser_user_agent,
+    is_http_url,
+    is_safe_task_id,
+    sanitize_path_component,
+)
 from .secure_storage import read_protected_file
 from .paths import get_app_data_dir
 from .download_profiles import (
@@ -27,6 +38,29 @@ from .download_profiles import (
     is_retryable_segment_error,
 )
 from .diagnostics import record_download_event
+from .stream_links import (
+    BUSY,
+    INCOMPLETE,
+    MISSING,
+    NO_SPACE,
+    NOT_A_VIDEO,
+    OFFLINE,
+    QUOTA,
+    DownloadFailure,
+    failure_reason,
+    find_mp4_index,
+    is_decoy_video_url,
+    is_mixdrop_page,
+    is_jkanime_player,
+    is_okru_player,
+    is_player_page,
+    origin_of,
+    player_pages,
+    read_okru_video,
+    video_id_in,
+)
+from .mirrors import DIFFERENT, SLOW, TRY_NEXT, Trial, best_first, height_of, plan_sources, player_name
+from .pace import MAX_REST, PATIENCE, REST, Pace, host_of
 from .aria2_downloader import Aria2DownloadCancelled, download_with_aria2
 from .range_downloader import RangeDownloadCancelled, RangeDownloadError, download_in_ranges
 from .transfer_budget import SharedFragmentLimiter, install_yt_dlp_fragment_limiter
@@ -112,19 +146,6 @@ def parse_time_to_seconds(t_str):
     return None
 
 
-# Vídeos de prueba que algunos reproductores dejan a la vista para engañar a los descargadores.
-_DECOY_HOSTS = ("test-videos.co.uk", "sample-videos.com")
-
-
-def is_decoy_video_url(url):
-    """Indica si la dirección es un vídeo señuelo y no el episodio."""
-    try:
-        host = (urlparse(str(url)).hostname or "").lower()
-    except ValueError:
-        return False
-    return any(host == decoy or host.endswith("." + decoy) for decoy in _DECOY_HOSTS)
-
-
 def _reject_decoy(info, *, incomplete=False):
     if is_decoy_video_url(info.get("url")):
         return "El reproductor ha devuelto un vídeo de prueba en lugar del episodio."
@@ -154,8 +175,52 @@ def decode_voe_source(html):
     return ""
 
 
+MIN_VIDEO_BYTES = 1024 * 1024
+
+
+def retry_pause(n):
+    """Segundos antes del siguiente intento: 0,2, 0,4, 0,8... hasta 5."""
+    return min(0.2 * 2 ** n, 5)
+
+
+def is_finished_file(name):
+    return not name.startswith(".") and not name.endswith((".part", ".ytdl", ".aria2")) and ".part-Frag" not in name
+
+
+PROGRESS_SECONDS = 0.25     # cada cuánto se cuenta a la ventana cómo va un episodio
+LAST_CHANCE_REST = 20       # segundos antes de volver a probar el último reproductor, cuando han fallado todos
+SHARED_FRAGMENTS = 96       # trozos a la vez entre todas las descargas
+
+
+class SkippedFragments:
+    """Cuenta los trozos que yt-dlp se salta: unos segundos se perdonan, medio episodio no."""
+    LIMIT = 3
+
+    def __init__(self):
+        self.count = 0
+
+    def debug(self, message):
+        if "skipping fragment" in str(message).lower():
+            self.count += 1
+            if self.count > self.LIMIT:
+                raise DownloadFailure(INCOMPLETE, "Faltan demasiados trozos del vídeo.")
+
+    def warning(self, message):
+        self.debug(message)
+
+    error = info = warning
+
+
 class AurionDownloader:
     _final_name_lock = threading.Lock()
+
+    COMPARE_SECONDS = 25                        # lo que se espera a que contesten los reproductores
+    OWN_LINK_SECONDS = 3600     # los enlaces de JKAnime valen tres horas
+    PACED_TRIES = 4         # veces que se espera a un servidor que pide calma antes de darlo por perdido
+    _pace = Pace()          # los turnos valen para todas las descargas
+    _comparing = threading.BoundedSemaphore(12)  # cuántos se miran a la vez entre todos los episodios
+    _mega_rest_until = 0    # hasta cuándo Mega no deja bajar más gratis
+    _slow_line_until = 0    # hasta cuándo la conexión va lenta y no compensa cambiar de reproductor
 
     def __init__(self, bridge):
         self.bridge = bridge
@@ -185,7 +250,7 @@ class AurionDownloader:
         """Create the shared coordinator lazily for normal and test-created instances."""
         limiter = getattr(self, "fragment_limiter", None)
         if limiter is None:
-            limiter = SharedFragmentLimiter(total_slots=32)
+            limiter = SharedFragmentLimiter(total_slots=SHARED_FRAGMENTS)
             self.fragment_limiter = limiter
             install_yt_dlp_fragment_limiter()
         return limiter
@@ -393,11 +458,41 @@ class AurionDownloader:
 
     def _extract_with_yt_dlp(self, options, url, task_id, use_fragment_limiter=False):
         """Ejecuta yt-dlp y conecta el coordinador a sus descargas fragmentadas."""
-        with yt_dlp.YoutubeDL(options) as downloader:
-            if use_fragment_limiter:
-                downloader._aurion_fragment_limiter = self.fragment_limiter
-                downloader._aurion_task_id = str(task_id)
-            return downloader.extract_info(url, download=True)
+        def run():
+            with yt_dlp.YoutubeDL(options) as downloader:
+                if use_fragment_limiter:
+                    downloader._aurion_fragment_limiter = self.fragment_limiter
+                    downloader._aurion_task_id = str(task_id)
+                return downloader.extract_info(url, download=True)
+
+        # La lista se pide al abrirla y otra vez al bajarla
+        return self._with_calm(url, run, 2, lambda _left: self._stop_if_cancelled(task_id)) if host_of(url) else run()
+
+    def _with_calm(self, url, ask, requests=1, stop=None, patience=PATIENCE):
+        """Espera turno y pregunta. Si el servidor dice que son demasiadas peticiones, descansa y repite."""
+        for left in reversed(range(self.PACED_TRIES)):
+            self._pace.wait(url, requests, stop, patience)
+            try:
+                return ask()
+            except Exception as error:
+                if not left or not host_of(url) or not re.search(r"\b429\b", str(error)):
+                    raise
+                asked = str(getattr(error, "headers", None) and error.headers.get("Retry-After") or "")
+                seconds = int(asked) if asked.isdigit() else REST
+                print(f"[Core] {host_of(url)} pide calma: {seconds} segundos.")
+                self._pace.rest(url, seconds)
+
+    def _show_rest(self, task_id):
+        """Para esperar a una web que ha pedido descanso: lo cuenta en la cola y atiende a la cancelación."""
+        said = []
+
+        def stop(left):
+            self._stop_if_cancelled(task_id)
+            minutes = math.ceil(left / 60)
+            if left > 5 and said != [minutes]:
+                said[:] = [minutes]
+                self._show_task_state(task_id, 0, "", f"JKAnime descansa: {minutes} min")
+        return stop
 
     @staticmethod
     def _show_real_file_info(window, task_id, size_bytes, resolution):
@@ -444,17 +539,26 @@ class AurionDownloader:
     # =========================================================================
     # MOTOR NATIVO DE DESENCRIPTACIÓN Y DESCARGA PARA MEGA.NZ (AES-128-CTR)
     # =========================================================================
-    def _download_mega_native(self, mega_url, output_file, task_id):
-        """Descarga y desencripta al vuelo enlaces de mega.nz/embed o mega.nz/file a máxima velocidad."""
-        m = re.search(r'mega\.nz/(?:embed/|file/|#!?)([a-zA-Z0-9_-]+)[#!]([a-zA-Z0-9_-]+)', mega_url)
+    def _mega_without_quota(self, seconds_left=None):
+        """Mega ha agotado lo gratis: los siguientes episodios empiezan por otro reproductor."""
+        try:
+            wait = min(max(int(seconds_left), 600), 6 * 3600)
+        except (TypeError, ValueError):
+            wait = 3600
+        self._mega_rest_until = time.monotonic() + wait
+        return DownloadFailure(QUOTA, "Mega no deja bajar más gratis por ahora.")
+
+    def _open_mega(self, mega_url):
+        """(dirección temporal, bytes, clave AES, principio del contador) de un enlace de Mega, o None si no vale."""
+        m = re.search(r'mega\.nz/(?:embed/|file/)?#?!?([a-zA-Z0-9_-]+)[#!]([a-zA-Z0-9_-]+)', mega_url)
         if not m:
-            return False
+            return None
 
         file_id, file_key_b64 = m.group(1), m.group(2)
         padding = '=' * ((4 - len(file_key_b64) % 4) % 4)
         raw_key = base64.urlsafe_b64decode(file_key_b64 + padding)
         if len(raw_key) < 32:
-            return False
+            return None
 
         k = struct.unpack('>8I', raw_key[:32])
         aes_key = struct.pack('>4I', k[0] ^ k[4], k[1] ^ k[5], k[2] ^ k[6], k[3] ^ k[7])
@@ -478,12 +582,63 @@ class AurionDownloader:
             res_data = json.loads(api_response.decode("utf-8"))
 
         if not isinstance(res_data, list) or not res_data or isinstance(res_data[0], int):
-            return False
+            if isinstance(res_data, list) and res_data and res_data[0] == -17 or res_data == -17:
+                raise self._mega_without_quota()
+            raise DownloadFailure(MISSING, "Mega ya no tiene este vídeo.")
+        if res_data[0].get('e') == -17:
+            raise self._mega_without_quota()
 
         dl_url = res_data[0].get('g')
         total_bytes = int(res_data[0].get('s', 0))
         if not is_http_url(dl_url) or total_bytes <= 0:
+            return None
+        return dl_url, total_bytes, aes_key, iv_prefix
+
+    def _read_mega(self, mega_url):
+        """Altura y segundos de un vídeo de Mega bajando solo su índice, o None si no se puede."""
+        from Cryptodome.Cipher import AES
+        from Cryptodome.Util import Counter
+        opened = self._open_mega(mega_url)
+        if not opened:
+            return None
+        dl_url, total_bytes, aes_key, iv_prefix = opened
+
+        def read(start, size):
+            start -= start % 16     # el cifrado va en bloques de 16
+            end = min(start + size, total_bytes) - 1
+            request = urllib.request.Request(f"{dl_url}/{start}-{end}", headers={"User-Agent": "Mozilla/5.0"})
+            try:
+                with urllib.request.urlopen(request, context=ssl.create_default_context(), timeout=12) as answer:
+                    data = answer.read(size + 16)
+            except urllib.error.HTTPError as error:
+                if error.code == 509:
+                    raise self._mega_without_quota(error.headers.get("X-MEGA-Time-Left")) from None
+                raise
+            counter = Counter.new(128, initial_value=int.from_bytes(iv_prefix + bytes(8), "big") + start // 16)
+            return start, AES.new(aes_key, AES.MODE_CTR, counter=counter).decrypt(data)
+
+        _start, head = read(0, 1024 * 1024)
+        index = find_mp4_index(head, total_bytes)
+        if index and index[0] + index[1] > len(head):
+            # El índice va al final: se junta con la cabecera, que es lo que ffmpeg necesita
+            start, tail = read(index[0], index[1] + 16)
+            head = head[:index[2]] + tail[index[0] - start:][:index[1]]
+        folder = tempfile.mkdtemp(prefix="aurion-mega-")
+        try:
+            sample = os.path.join(folder, "muestra")
+            with open(sample, "wb") as file:
+                file.write(head)
+            return self._read_media(sample)
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+    def _download_mega_native(self, mega_url, output_file, task_id, trial=None):
+        """Descarga y desencripta al vuelo enlaces de mega.nz/embed o mega.nz/file a máxima velocidad."""
+        opened = self._open_mega(mega_url)
+        if not opened:
             return False
+        dl_url, total_bytes, aes_key, iv_prefix = opened
+        ctx = ssl.create_default_context()
         if total_bytes > 100 * 1024 * 1024 * 1024:
             raise ValueError("El archivo de MEGA supera el límite de 100 GB.")
 
@@ -516,7 +671,13 @@ class AurionDownloader:
         start_t = time.time()
         chunk_size = 1024 * 1024 * 2  # Bloques de 2 MB para máxima velocidad
 
-        with urllib.request.urlopen(dl_req, context=ctx, timeout=20) as stream, open(output_file, 'wb') as out_f:
+        try:
+            response = urllib.request.urlopen(dl_req, context=ctx, timeout=20)
+        except urllib.error.HTTPError as error:
+            if error.code == 509:
+                raise self._mega_without_quota(error.headers.get("X-MEGA-Time-Left")) from None
+            raise
+        with response as stream, open(output_file, 'wb') as out_f:
             while True:
                 with self.lock:
                     if task_id in self.cancelled_tasks:
@@ -526,18 +687,23 @@ class AurionDownloader:
                     break
                 out_f.write(decrypt_fn(chunk))
                 downloaded += len(chunk)
+                if trial:
+                    trial.watch(downloaded, total_bytes)
                 elapsed = max(0.05, time.time() - start_t)
                 speed_mb = round((downloaded / (1024 * 1024)) / elapsed, 2)
-                pct = round(min(100.0, (downloaded / total_bytes) * 100), 1)
+                pct = round(min(98.0, (downloaded / total_bytes) * 98), 1)
                 if self.bridge and self.bridge._window:
                     self.bridge._window.evaluate_js(
                         f"window.updateDownloadProgress && window.updateDownloadProgress('{task_id}', {pct}, '{speed_mb} MB/s', 'Descargando MEGA ({pct}%)');"
                     )
 
-        return os.path.exists(output_file) and os.path.getsize(output_file) > 1024 * 1024
+        if downloaded != total_bytes:
+            raise DownloadFailure(INCOMPLETE, f"MEGA ha cortado en {downloaded} de {total_bytes} bytes.")
+        return os.path.getsize(output_file) > 1024 * 1024
 
     def _download_short_ranges(
-        self, url, headers, output_file, task_id, connections, progress_hook, rate_limit=None
+        self, url, headers, output_file, task_id, connections, progress_hook, rate_limit=None,
+        piece_seconds=None, renew=None,
     ):
         """Baja un archivo directo por trozos cortos. Devuelve False si conviene usar aria2."""
         partial_file = output_file + ".part"
@@ -555,13 +721,13 @@ class AurionDownloader:
             download_in_ranges(
                 url, headers, partial_file, connections=connections,
                 chunk_size=4 * 1024 * 1024, on_progress=on_progress, is_cancelled=is_cancelled,
-                rate_limit=rate_limit,
+                rate_limit=rate_limit, piece_seconds=piece_seconds, renew=renew,
             )
             os.replace(partial_file, output_file)
         except RangeDownloadCancelled:
             raise Exception("TASK_CANCELLED_BY_USER")
         except Exception as error:
-            if "TASK_CANCELLED_BY_USER" in str(error):
+            if "TASK_CANCELLED_BY_USER" in str(error) or isinstance(error, DownloadFailure):
                 raise
             print(f"[Core] Descarga por trozos no disponible ({error}); se usa el método habitual.")
             try:
@@ -571,6 +737,23 @@ class AurionDownloader:
             return False
         progress_hook({"status": "finished"})
         return True
+
+    def _download_ranges_or_refresh(self, url, page_ref, player_ref, headers, *args, piece_seconds=None):
+        """Por trozos cortos; si el servidor rechaza el enlace, una vez más con uno nuevo."""
+        if piece_seconds:
+            # El enlace se renueva sobre la marcha: si caduca a mitad, se conserva lo bajado
+            return self._download_short_ranges(
+                url, headers, *args, piece_seconds=piece_seconds,
+                renew=lambda denied: self._refresh_direct_link(
+                    denied, page_ref, headers["User-Agent"], player_ref, headers.get("Accept-Language", DEFAULT_LANGUAGE)
+                ),
+            )
+        if self._download_short_ranges(url, headers, *args):
+            return True
+        fresh = self._refresh_direct_link(
+            url, page_ref, headers["User-Agent"], player_ref, headers.get("Accept-Language", DEFAULT_LANGUAGE)
+        )
+        return bool(fresh) and self._download_short_ranges(fresh, headers, *args)
 
     def _download_live_aria2(self, url, headers, output_file, task_id, aria_args, progress_hook):
         """Baja un archivo directo con aria2 mostrando el avance y atendiendo a la cancelación."""
@@ -615,12 +798,164 @@ class AurionDownloader:
     # =========================================================================
     # DESEMPAQUETADOR RÁPIDO PARA EMBEDS DE STREAMTAPE, MIXDROP, VOE Y WISH
     # =========================================================================
-    def _resolve_embed_to_direct_stream(self, url, referer=""):
+    def _stop_if_cancelled(self, task_id):
+        with self.lock:
+            if task_id in self.cancelled_tasks:
+                raise Exception("TASK_CANCELLED_BY_USER")
+
+    def _show_task_state(self, task_id, percent, speed, status, reason=""):
+        window = getattr(self.bridge, "_window", None)
+        if window:
+            values = ", ".join(json.dumps(value) for value in (task_id, percent, speed, status, reason))
+            window.evaluate_js(f"window.updateDownloadProgress && window.updateDownloadProgress({values});")
+
+    def _wait_for_server(self, url, task_id, limit=90):
+        """Si se ha ido la conexión, espera a que vuelva en lugar de gastar los intentos."""
+        parsed = urlparse(url)
+        deadline = time.monotonic() + limit
+        while True:
+            self._stop_if_cancelled(task_id)
+            try:
+                socket.create_connection((parsed.hostname, parsed.port or (80 if parsed.scheme == "http" else 443)), 5).close()
+                return
+            except OSError:
+                if time.monotonic() >= deadline:
+                    return
+            self._show_task_state(task_id, 0, "", "Esperando la conexión")
+            time.sleep(2)
+
+    def _check_video(self, folder, info=None, trial=None):
+        """Comprueba que lo descargado es un vídeo entero y el que se pidió. Si no, DownloadFailure con el motivo."""
+        files = [entry for entry in os.scandir(folder) if entry.is_file() and is_finished_file(entry.name)]
+        if not files:
+            raise DownloadFailure(NOT_A_VIDEO, "El servidor no ha entregado ningún vídeo.")
+        largest = max(files, key=lambda entry: entry.stat().st_size)
+        if largest.stat().st_size < MIN_VIDEO_BYTES:
+            raise DownloadFailure(NOT_A_VIDEO, f"Solo han llegado {largest.stat().st_size} bytes.")
+        media = self._read_media(largest.path)
+        if media is None:
+            return
+        if not media["height"]:
+            raise DownloadFailure(NOT_A_VIDEO, "Lo que ha llegado no es un vídeo.")
+        expected = (info or {}).get("duration") or 0
+        if media["seconds"] and media["seconds"] < expected * 0.97 - 2:
+            raise DownloadFailure(
+                INCOMPLETE, f"Han llegado {media['seconds']:.0f} de {expected:.0f} segundos."
+            )
+        if trial:
+            trial.check(media)
+
+    def _rescue_transfer(self, error, options, links, task_id, folder, is_segmented, renew):
+        """
+        Segunda oportunidad de una descarga: con más calma, con un enlace nuevo, con el original
+        y, si solo faltan unos trozos que el servidor ya no tiene, sin ellos.
+        """
+        url, original = links
+        text = str(error)
+        if any(mark in text for mark in ("Conversion failed", "Postprocessing", "FFmpegPostProcessorError")):
+            if any(
+                is_finished_file(entry.name) and entry.stat().st_size > 2 * 1024 * 1024
+                for entry in os.scandir(folder)
+            ):
+                return None
+
+        options = dict(options)
+        options.pop("external_downloader", None)
+        options.pop("external_downloader_args", None)
+        workers = options.get("concurrent_fragment_downloads") or 8
+        calm = fragment_fallback_levels(workers) if is_segmented else ()
+        last = {"error": error, "path": urlparse(url).path, "waits": 0}
+
+        def attempt(link, **changes):
+            self._stop_if_cancelled(task_id)
+            reason = failure_reason(last["error"])
+            if reason == NO_SPACE:
+                raise last["error"]
+            if reason == OFFLINE:
+                self._wait_for_server(link, task_id)
+                # Responde pero está saturado: cada vez se le deja respirar un poco más
+                last["waits"] += 1
+                for _ in range(min(3 * last["waits"], 10)):
+                    self._stop_if_cancelled(task_id)
+                    time.sleep(1)
+            path = urlparse(link).path
+            # Solo se aprovecha lo ya bajado si es la misma lista: mezclar dos calidades estropea el vídeo
+            if path != last["path"] or isinstance(last["error"], DownloadFailure):
+                self._empty_folder(folder)
+                last["path"] = path
+            setattr(self, f"_p_{task_id}", 0)
+            self._show_task_state(task_id, 0, "", "Reintentando")
+            print(f"[Core Rescate] {reason}: nuevo intento {changes or ''}")
+            try:
+                info = self._extract_with_yt_dlp(
+                    {**options, **changes}, link, task_id, use_fragment_limiter=is_segmented
+                )
+                self._check_video(folder, info)
+                return True, info
+            except Exception as failed:
+                if "TASK_CANCELLED_BY_USER" in str(failed):
+                    raise
+                last["error"] = failed
+                return False, None
+
+        if is_segmented:
+            again = [{"concurrent_fragment_downloads": level} for level in calm] if is_retryable_segment_error(text) else []
+        else:
+            again = [{}]
+        for changes in again:
+            done, info = attempt(url, **changes)
+            if done:
+                return info
+
+        slower = {"concurrent_fragment_downloads": calm[-1]} if calm else {}
+        fresh = renew()
+        for link in dict.fromkeys(filter(None, (fresh, original if original != url else None))):
+            done, info = attempt(link, **slower)
+            if done:
+                return info
+
+        if is_segmented and re.search(r"giving up after|fragment", str(last["error"]).lower()):
+            skipped = SkippedFragments()
+            done, info = attempt(fresh or url, **slower, skip_unavailable_fragments=True, logger=skipped)
+            if done:
+                return info
+        raise last["error"]
+
+    def _empty_folder(self, folder):
+        for entry in os.scandir(folder):
+            try:
+                if entry.is_file():
+                    os.remove(entry.path)
+            except OSError:
+                pass
+
+    def _refresh_direct_link(self, url, page_ref, user_agent, player_ref="", language=DEFAULT_LANGUAGE):
+        """Pide un enlace nuevo cuando el servidor rechaza el que trajo el navegador. None si no se puede."""
+        video = video_id_in(url)
+        for page in player_pages(url, page_ref, player_ref):
+            self.__dict__.setdefault("_own_links", {}).pop(page, None)
+            fresh = self._resolve_embed_to_direct_stream(page, page, user_agent, language)
+            if fresh in {page, url} or not is_http_url(fresh) or is_decoy_video_url(fresh):
+                continue
+            # Nunca otro vídeo en lugar del que se pidió
+            if video and video_id_in(fresh) not in {video, None}:
+                continue
+            return fresh
+        return None
+
+    def _resolve_embed_to_direct_stream(self, url, referer="", user_agent=DEFAULT_USER_AGENT, language=DEFAULT_LANGUAGE, stop=None, patience=PATIENCE):
         """Si la URL es un embed (/e/ o /v/) o un token caducado de Streamtape/MixDrop, extrae el enlace fresco."""
+        # Al comparar calidades ya se pidió: a JKAnime no se le pregunta dos veces lo mismo
+        own_links = self.__dict__.setdefault("_own_links", {})
+        known, until = own_links.get(url, ("", 0))
+        if time.monotonic() < until:
+            return known
         u_low = url.lower()
         ctx = ssl.create_default_context()
         headers = {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            'User-Agent': user_agent,
+            # El enlace que reparte la página puede valer solo para quien declare estos mismos idiomas
+            'Accept-Language': language,
             'Referer': referer or url
         }
 
@@ -642,11 +977,16 @@ class AurionDownloader:
                     return direct_st
 
             # 2. Resolver MixDrop / Voe / Filelions / Streamwish / Uqload desde HTML o JS empaquetado
-            if any(x in u_low for x in ["/e/", "/embed", "mixdrop", "mixdrp", "voe.sx", "uqload", "yourupload"]):
+            if is_jkanime_player(url) or is_okru_player(url) or any(x in u_low for x in ["/e/", "/embed", "mixdrop", "mixdrp", "voe.sx", "uqload", "yourupload"]):
                 if not any(u_low.split('?')[0].endswith(ext) for ext in ['.mp4', '.m3u8', '.mkv']):
-                    req = urllib.request.Request(url, headers=headers)
-                    with urllib.request.urlopen(req, context=ctx, timeout=6) as resp:
-                        html = self._read_limited_response(resp).decode("utf-8", errors="ignore")
+                    def read_player():
+                        req = urllib.request.Request(url, headers=headers)
+                        with urllib.request.urlopen(req, context=ctx, timeout=6) as resp:
+                            return self._read_limited_response(resp).decode("utf-8", errors="ignore")
+                    html = self._with_calm(url, read_player, stop=stop, patience=patience)
+
+                    if is_okru_player(url):
+                        return read_okru_video(html) or url
 
                     # Seguir redirección JS típica de VOE (window.location.href = 'https://...')
                     js_redir = re.search(r"window\.location\.href\s*=\s*['\"](https?://[^'\"]+)['\"]", html)
@@ -693,6 +1033,8 @@ class AurionDownloader:
 
                     m3u8_list = re.findall(r'["\'](https?://[^"\']+\.m3u8(?:\?[^"\']*)?)["\']', html)
                     if m3u8_list:
+                        if is_jkanime_player(url):
+                            own_links[url] = (m3u8_list[0], time.monotonic() + self.OWN_LINK_SECONDS)
                         return m3u8_list[0]
 
                     mp4_list = re.findall(r'["\']((?:https?:)?//[^"\']+\.mp4(?:\?[^"\']*)?)["\']', html)
@@ -838,23 +1180,44 @@ class AurionDownloader:
 
     def _read_file_resolution(self, file_path):
         """Calidad real de un vídeo ya descargado, o None si no se puede leer."""
-        if not self.ffmpeg_path or not os.path.isfile(file_path):
+        media = self._read_media(file_path)
+        return f"{media['height']}p" if media and media["height"] else None
+
+    def _read_media(self, file_path, headers=None):
+        """
+        Altura y segundos de un archivo (0 si no los tiene), o None si no se ha podido mirar.
+        Con `headers` es una dirección de internet.
+        """
+        if not self.ffmpeg_path or not (is_http_url(file_path) if headers else os.path.isfile(file_path)):
             return None
+        if headers:
+            try:
+                self._pace.wait(file_path)
+            except DownloadFailure:
+                return None
+        web = ['-headers', ''.join(f'{name}: {value}\r\n' for name, value in headers.items())] if headers else []
         try:
             proc = subprocess.run(
-                [self.ffmpeg_path, '-hide_banner', '-i', file_path],
+                [self.ffmpeg_path, '-hide_banner', *web, '-i', file_path],
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, timeout=15,
                 creationflags=0x08000000 if sys.platform == 'win32' else 0
             )
         except (OSError, subprocess.SubprocessError):
             return None
-        for line in proc.stderr.decode('utf-8', errors='replace').splitlines():
+        text = proc.stderr.decode('utf-8', errors='replace')
+        if headers and host_of(file_path) and "429" in text:
+            self._pace.rest(file_path)
+            return None
+        height = 0
+        for line in text.splitlines():
             if 'Video:' not in line or 'attached pic' in line:
                 continue
             match = re.search(r'\b\d{2,5}x(\d{2,5})\b', line.split('Video:', 1)[1])
             if match:
-                return f"{match.group(1)}p"
-        return None
+                height = max(height, int(match.group(1)))   # una lista con varias calidades las enseña todas
+        length = re.search(r'Duration: (\d+):(\d+):([\d.]+)', text)
+        seconds = int(length[1]) * 3600 + int(length[2]) * 60 + float(length[3]) if length else 0
+        return {"height": height, "seconds": seconds}
 
     def _read_manifest_resolution(self, url, headers):
         """Mejor calidad que anuncia una lista HLS, o None si no la dice."""
@@ -873,7 +1236,7 @@ class AurionDownloader:
             return 0, "N/D"
 
         if "mega.nz" in url.lower():
-            m = re.search(r'mega\.nz/(?:embed/|file/|#!?)([a-zA-Z0-9_-]+)', url)
+            m = re.search(r'mega\.nz/(?:embed/|file/)?#?!?([a-zA-Z0-9_-]+)', url)
             if m:
                 try:
                     api_url = f"https://g.api.mega.co.nz/cs?id={int(time.time() * 1000)}"
@@ -908,7 +1271,7 @@ class AurionDownloader:
             referer = page_url
 
         headers = {
-            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+            'User-Agent': DEFAULT_USER_AGENT,
             'Referer': referer,
             'Origin': origin_domain,
             'Accept': '*/*'
@@ -995,23 +1358,38 @@ class AurionDownloader:
             config["simul"] = simul_workers
             self._ensure_fragment_limiter().begin_batch(simul_workers)
 
-            dest_folder = self.resolve_destination_folder(config)
-            self._save_cover_image(config)
-            print(f"\n[Core] Iniciando pool de descargas: {simul_workers} simultáneas en '{dest_folder}'")
+            # Un lote puede llevar episodios de varias series, cada una con su carpeta
+            jobs, folders, covers = [], {}, {}
+            for task in tasks:
+                task_config = self._config_for_task(config, task)
+                key = (task_config.get("title"), task_config.get("season_num"), bool(task_config.get("is_single_season")))
+                if key not in folders:
+                    folders[key] = self.resolve_destination_folder(task_config)
+                    covers.setdefault(key[0], task_config)
+                jobs.append((task, folders[key], task_config))
+            dest_folder = jobs[0][1] if jobs else ""
+            cover_saver = threading.Thread(
+                target=lambda: [self._save_cover_image(each) for each in covers.values()], name="Aurion-Covers", daemon=True
+            )
+            cover_saver.start()
+            print(f"\n[Core] Iniciando pool de descargas: {simul_workers} simultáneas en {sorted(set(folders.values()))}")
 
             succeeded = 0
+            saved_in = []
             with ThreadPoolExecutor(max_workers=simul_workers, thread_name_prefix="Aurion-Download") as executor:
                 futures = [
-                    executor.submit(self._download_single_task, task, dest_folder, config)
-                    for task in tasks
+                    executor.submit(self._download_single_task, task, folder, task_config)
+                    for task, folder, task_config in jobs
                 ]
-                for future in futures:
+                for future, (_task, folder, _config) in zip(futures, jobs):
                     try:
                         if future.result() is True:
                             succeeded += 1
+                            saved_in.append(folder)
                     except Exception as exc:
                         print(f"[Core] Error no capturado en worker: {exc}")
 
+            cover_saver.join(timeout=12)
             print("\n[Core] Todas las tareas del lote han concluido.")
 
             if is_youtube:
@@ -1036,16 +1414,14 @@ class AurionDownloader:
                 def _delayed_open(target_dest):
                     try:
                         time.sleep(0.8)
-                        parent_folder = os.path.dirname(target_dest)
-                        target_open = parent_folder if os.path.basename(target_dest).lower().startswith("temporada") else target_dest
-                        abs_dest = os.path.abspath(target_open if os.path.exists(target_open) else target_dest)
+                        abs_dest = os.path.abspath(target_dest)
                         if os.path.exists(abs_dest):
                             print(f"[Core] Abriendo carpeta en explorador: {abs_dest}")
                             os.startfile(abs_dest)
                     except Exception as exc:
                         print(f"[Core] Error abriendo carpeta: {exc}")
 
-                threading.Thread(target=_delayed_open, args=(dest_folder,), daemon=True).start()
+                threading.Thread(target=_delayed_open, args=(self._folder_to_show(saved_in),), daemon=True).start()
 
         except Exception as exc:
             print(f"[Core] Error coordinando el lote de descargas: {exc}")
@@ -1060,6 +1436,33 @@ class AurionDownloader:
                 self.active_task_ids.clear()
                 self.cancelled_tasks.clear()
 
+
+    @staticmethod
+    def _config_for_task(config, task):
+        """La configuración del lote con la serie, la temporada y la portada de este episodio."""
+        series = task.get("series") if isinstance(task, dict) else None
+        if config.get("is_youtube") or not isinstance(series, dict):
+            return config
+        title = series.get("title")
+        if not isinstance(title, str) or not title.strip():
+            return config
+        season = series.get("season")
+        return {
+            **config,
+            "title": title,
+            "season_num": season if type(season) is int and season > 0 else 1,
+            "is_single_season": series.get("single") is True,
+            "cover_url": series.get("cover") or "",
+        }
+
+    @staticmethod
+    def _folder_to_show(folders):
+        """La carpeta de la serie, o la que contiene a todas si se han guardado varias."""
+        roots = [
+            os.path.dirname(folder) if os.path.basename(folder).lower().startswith("temporada") else folder
+            for folder in folders
+        ]
+        return os.path.commonpath(roots)
 
     def _save_cover_image(self, config):
         """Guarda una portada remota con ruta contenida y tamaño de respuesta limitado."""
@@ -1122,11 +1525,155 @@ class AurionDownloader:
         limiter = self._ensure_fragment_limiter()
         with limiter.register_task(task_id):
             try:
+                if isinstance(task, dict) and isinstance(config, dict) and not config.get("is_youtube"):
+                    sources = plan_sources(task)
+                    if len(sources) > 1 and task.get("best") is True:
+                        sources, seconds = self._best_quality_first(task_id, sources)
+                        return self._download_from_sources(task_id, sources, dest_folder, config, lambda: {"height": 0, "seconds": seconds})
+                    if len(sources) > 1:
+                        return self._download_from_sources(task_id, sources, dest_folder, config)
                 return self._download_single_task_impl(task, dest_folder, config)
             finally:
                 limiter.clear_cancelled(task_id)
 
-    def _download_single_task_impl(self, task, dest_folder, config):
+    def _best_quality_first(self, task_id, sources):
+        """Mira la calidad de todos a la vez y los ordena: primero la mejor y, a igualdad, el más rápido."""
+        self._show_task_state(task_id, 0, "", "Comparando calidades")
+        pool = ThreadPoolExecutor(max_workers=len(sources))
+        try:
+            asked = {source["name"]: pool.submit(self._measure_player, task_id, source["task"]) for source in sources}
+            deadline = time.monotonic() + self.COMPARE_SECONDS
+            while wait(asked.values(), timeout=0.5).not_done and time.monotonic() < deadline:
+                with self.lock:
+                    if task_id in self.cancelled_tasks:
+                        break
+            found = {name: asking.result() if asking.done() else None for name, asking in asked.items()}
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+        ordered, seconds = best_first(sources, found)
+        print("[Core] Calidades: " + ", ".join(f"{one['name']} {(found[one['name']] or {}).get('height') or '?'}p" for one in ordered))
+        window = getattr(self.bridge, "_window", None)
+        if window:
+            names = json.dumps([one["name"] for one in ordered])
+            window.evaluate_js(f"window.updateTaskSources && window.updateTaskSources({json.dumps(task_id)}, {names});")
+        return ordered, seconds
+
+    def _measure_player(self, task_id, task):
+        """Altura y segundos del vídeo de un reproductor, o None si no contesta o no se sabe."""
+        url = task["url"]
+        with self._comparing:
+            with self.lock:
+                if task_id in self.cancelled_tasks:
+                    return None
+            try:
+                if player_name(url) == "Mega":
+                    return self._read_mega(url) if time.monotonic() >= self._mega_rest_until else None
+                headers = self._headers_for({**task, "playerUrl": url})
+                direct = self._resolve_embed_to_direct_stream(url, url, headers["User-Agent"], headers["Accept-Language"])
+                if direct == url and is_player_page(url) or not is_http_url(direct):
+                    return None
+                media = self._read_media(direct, headers=headers)
+                if media and ".m3u8" in direct and not host_of(direct):
+                    # Si la lista anuncia más de lo que ffmpeg ha podido abrir, manda la lista
+                    media["height"] = max(media["height"], height_of(self._read_manifest_resolution(direct, headers)))
+                return media
+            except Exception as error:
+                print(f"[Core] Sin calidad de {player_name(url)}: {type(error).__name__}")
+                return None
+
+    def _download_from_sources(self, task_id, sources, dest_folder, config, reference=None):
+        """
+        Un episodio que la web ofrece en varios reproductores. Primero una pasada rápida, del mejor
+        al peor; si ninguno puede, otra con todos los reintentos. `reference`: cómo tiene que ser el vídeo.
+        """
+        if time.monotonic() < self._mega_rest_until:
+            sources = sorted(sources, key=lambda source: source["name"].startswith("Mega"))
+        is_best = reference is not None
+        reference = reference or self._measure_in_background(next(source["task"] for source in sources if source["is_opened"]))
+        *first, last = sources
+        turns = [(source, False) for source in first] + [(last, True)] + [(source, True) for source in first]
+        if first:
+            turns.append((last, True))      # Mp4upload a veces rechaza un rato y luego vuelve
+        useless = set()     # otro vídeo, peor calidad o sin cupo: no se vuelve a intentar
+        tried = []          # los que han fallado, para tacharlos en la cola
+        slow_before = False
+        for index, (source, is_patient) in enumerate(turns):
+            if source["name"] in useless:
+                continue
+            following = next((name for name in (turn[0]["name"] for turn in turns[index + 1:]) if name not in useless), None)
+            # Por ir más rápido no se baja de calidad
+            is_equal = any(one["name"] == following and one.get("tier") == source.get("tier") for one in sources)
+            if first and index == len(turns) - 1:
+                self._rest_before_last_chance(task_id)
+            trial = Trial(
+                is_patient=is_patient, is_last=following is None,
+                reference=reference if is_best or not source["is_opened"] else None,
+                can_be_slow=not is_patient and is_equal and time.monotonic() > self._slow_line_until
+                and not parse_speed_limit_bytes(str(config.get("speed_limit", "0")).strip()),
+            )
+            self._show_source(task_id, source["name"], [name for name in tried if name != source["name"]])
+            result = self._download_single_task_impl(source["task"], dest_folder, config, trial)
+            if result is not TRY_NEXT:
+                return result
+            print(f"[Core] {source['name']} no ha podido ({trial.reason}); sigue por {following}.")
+            if source["name"] not in tried:
+                tried.append(source["name"])
+            if trial.reason in (DIFFERENT, QUOTA):
+                useless.add(source["name"])
+            if trial.reason == SLOW:
+                if slow_before:
+                    # Dos seguidos igual de lentos: es la conexión, y cambiar solo pierde lo bajado
+                    self._slow_line_until = time.monotonic() + 600
+                slow_before = True
+        return False
+
+    def _rest_before_last_chance(self, task_id):
+        """Deja respirar al servidor, salvo que se cancele."""
+        until = time.monotonic() + LAST_CHANCE_REST
+        while time.monotonic() < until and not self._is_cancelled(task_id):
+            time.sleep(0.25)
+
+    def _show_source(self, task_id, name, tried):
+        window = getattr(self.bridge, "_window", None)
+        if window:
+            window.evaluate_js(
+                f"window.updateTaskSource && window.updateTaskSource({json.dumps(task_id)}, {json.dumps(name)}, {json.dumps(tried)});"
+            )
+
+    def _measure_in_background(self, task):
+        """Calidad y duración de lo que se abrió, sin hacer esperar a la descarga. Devuelve cómo leerlas."""
+        found = {"height": height_of(task.get("resolution")), "seconds": 0}
+        url = task.get("url") or ""
+        done = threading.Event()
+
+        def measure():
+            try:
+                media = self._read_media(url, headers=self._headers_for(task))
+                if media and media["height"]:
+                    found.update(media)
+            finally:
+                done.set()
+
+        # Los enlaces de estos son de un solo uso: mirarlos los gasta
+        if is_player_page(url) or re.search(r"mega\.nz|streamtape|tapecontent|mixdrop|mxcontent", url.lower()):
+            done.set()
+        else:
+            threading.Thread(target=measure, daemon=True).start()
+
+        def read():
+            done.wait(20)
+            return found if found["height"] or found["seconds"] else None
+        return read
+
+    @staticmethod
+    def _headers_for(task):
+        site = origin_of(task.get("playerUrl")) or origin_of(task.get("pageUrl")) or origin_of(task.get("url"))
+        return {
+            "User-Agent": browser_user_agent(task.get("userAgent")), "Referer": site + "/", "Origin": site,
+            "Accept-Language": browser_language(task.get("language")),
+        }
+
+    def _download_single_task_impl(self, task, dest_folder, config, trial=None):
         if not isinstance(task, dict) or not isinstance(config, dict):
             return False
         task_id = task.get("id")
@@ -1134,7 +1681,10 @@ class AurionDownloader:
             print("[Core] Tarea rechazada: ID inválido.")
             return False
 
-        title = sanitize_path_component(str(task.get("title") or "Episodio"), "video", 70)
+        # Al acortar un nombre largo se conserva el número: sin él, dos episodios serían el mismo archivo
+        name, episode_tag = re.fullmatch(r"(.*?)( - Ep \d+)?", str(task.get("title") or "Episodio").strip(), re.DOTALL).groups()
+        episode_tag = episode_tag or ""
+        title = sanitize_path_component(name, "video", 70 - len(episode_tag)) + episode_tag
         raw_url = task.get("url")
         page_ref = task.get("pageUrl") or ""
         if not is_http_url(raw_url):
@@ -1142,6 +1692,9 @@ class AurionDownloader:
             return False
         if not is_http_url(page_ref):
             page_ref = ""
+        player_ref = task.get("playerUrl") or (raw_url if is_player_page(raw_url) else "")
+        if not is_http_url(player_ref):
+            player_ref = ""
 
         with self.lock:
             stopped = task_id in self.cancelled_tasks or (
@@ -1159,7 +1712,13 @@ class AurionDownloader:
         quality = str(config.get("quality", "1080"))
 
         # Si es un enlace de embed (Streamtape, MixDrop, Voe, etc.), extraer su stream directo antes de empezar
-        url = raw_url if is_yt else self._resolve_embed_to_direct_stream(raw_url, page_ref)
+        user_agent = browser_user_agent(task.get("userAgent"))
+        language = browser_language(task.get("language"))
+        # Mientras queden otros reproductores no se espera; al final, lo que la web pida
+        is_waiting = host_of(raw_url) and (trial is None or trial.is_patient)
+        url = raw_url if is_yt else self._resolve_embed_to_direct_stream(
+            raw_url, page_ref, user_agent, language, **({"stop": self._show_rest(task_id), "patience": MAX_REST + PATIENCE} if is_waiting else {})
+        )
         if not is_http_url(url):
             url = raw_url
         if not is_yt and "index-f" in url.lower():
@@ -1290,15 +1849,17 @@ class AurionDownloader:
             referer = "https://streamtape.com/"
             origin_domain = "https://streamtape.com"
         elif "mixdrop" in netloc or "mixdrp" in netloc or "mxcontent" in netloc:
-            referer = page_ref if (page_ref and "mixdr" in page_ref.lower()) else "https://mixdrop.ag/"
-            origin_domain = "https://mixdrop.ag"
+            referer = page_ref if is_mixdrop_page(page_ref) else "https://mixdrop.ag/"
+            origin_domain = "{0.scheme}://{0.netloc}".format(urlparse(referer))
         elif "yourupload" in netloc or "vidcache" in netloc:
             referer = "https://www.yourupload.com/"
             origin_domain = "https://www.yourupload.com"
         elif any(s in netloc for s in ["sprintcdn", "streamwish", "filelions", "vidhide", "hglamioz", "wish", "playmate", "earnvids", "vixeo", "lion", "peytone", "ryderjet", "voe"]):
             referer = origin_domain + "/"
         elif page_ref:
-            referer = page_ref
+            # Como lo haría el navegador: solo la web del reproductor, en las dos cabeceras
+            origin_domain = origin_of(page_ref)
+            referer = origin_domain + "/"
         else:
             referer = origin_domain + "/"
 
@@ -1320,6 +1881,7 @@ class AurionDownloader:
 
         setattr(self, f"_p_{task_id}", 0)
         current_stream_type = {"val": "video" if not is_audio else "audio"}
+        last_shown = {"at": 0.0}
 
         def progress_hook(d):
             with self.lock:
@@ -1327,8 +1889,16 @@ class AurionDownloader:
                     raise Exception("TASK_CANCELLED_BY_USER")
 
             if d.get("status") == "downloading":
+                if not is_yt:
+                    # Llegan cientos de avisos por segundo y cada uno espera a la ventana: frenaban la descarga
+                    now = time.monotonic()
+                    if now - last_shown["at"] < PROGRESS_SECONDS:
+                        return
+                    last_shown["at"] = now
                 downloaded = d.get("downloaded_bytes", 0)
                 total = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
+                if trial:
+                    trial.watch(downloaded, total)
 
                 raw_percent = (downloaded / total * 100) if total > 0 else 0
 
@@ -1417,6 +1987,7 @@ class AurionDownloader:
             'merge_output_format': 'mp4' if (is_yt and not is_audio) else (fmt_choice if (not is_yt and is_segmented_stream) else None),
             'progress_hooks': [progress_hook],
             'quiet': True,
+            'noprogress': True,
             'no_warnings': True,
             'retries': 30,
             'fragment_retries': 35,
@@ -1444,19 +2015,22 @@ class AurionDownloader:
             })
         else:
             custom_http_headers = {
-                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+                'User-Agent': user_agent,
                 'Referer': referer if referer and referer != "://" else 'https://animeflv.net/',
                 'Origin': origin_domain if origin_domain and origin_domain != "://" else 'https://animeflv.net',
                 'Accept': '*/*',
-                'Accept-Language': 'es-ES,es;q=0.9,en;q=0.8',
+                'Accept-Language': language,
                 'Sec-Fetch-Mode': 'cors',
                 'Sec-Fetch-Site': 'cross-site'
             }
             ydl_opts['http_headers'] = custom_http_headers
             # Se conserva el buffer adaptativo de yt-dlp para evitar reservar 64 MiB por tarea.
             ydl_opts['concurrent_fragment_downloads'] = threads_count
-            ydl_opts['fragment_retries'] = 40
-            ydl_opts['skip_unavailable_fragments'] = True
+            # Esperas crecientes: aguantan medio minuto de corte. Y ningún trozo se salta en silencio.
+            ydl_opts['retries'] = 3 if is_segmented_stream else 10
+            ydl_opts['fragment_retries'] = 10
+            ydl_opts['retry_sleep_functions'] = {'http': retry_pause, 'fragment': retry_pause}
+            ydl_opts['skip_unavailable_fragments'] = False
             if not is_segmented_stream:
                 ydl_opts['http_chunk_size'] = 10485760
 
@@ -1553,9 +2127,10 @@ class AurionDownloader:
             yt_label = None
             if "mega.nz" in url.lower():
                 mega_out = os.path.join(task_temp_dir, f"{clean_file_title}.{fmt_choice}")
-                ok_mega = self._download_mega_native(url, mega_out, task_id)
+                ok_mega = self._download_mega_native(url, mega_out, task_id, trial)
                 if not ok_mega:
                     raise Exception("No se pudo desencriptar o descargar el stream de MEGA")
+                self._check_video(task_temp_dir, None, trial)
             elif is_yt:
                 yt_label = self._download_youtube(
                     url, config, task_id, task_temp_dir, clean_file_title, rate_limit_bytes
@@ -1598,22 +2173,27 @@ class AurionDownloader:
 
                 if last_err is not None:
                     raise last_err
-            elif (
-                profile.short_ranges
-                and self._download_short_ranges(
-                    url,
-                    custom_http_headers,
-                    os.path.join(task_temp_dir, f"{clean_file_title}.mp4"),
-                    task_id,
-                    max(1, min(4, configured_aria_conns or 4)),
-                    progress_hook,
-                    rate_limit_bytes,
-                )
-            ):
-                pass
             else:
                 try:
-                    if profile.live_aria2:
+                    self._stop_if_cancelled(task_id)
+                    if host_of(url) and self._pace.left(url) > PATIENCE:
+                        raise DownloadFailure(BUSY, "JKAnime ha pedido un descanso.")
+                    if trial and url == raw_url and is_player_page(url):
+                        raise DownloadFailure(NOT_A_VIDEO, "El reproductor no ha dado su vídeo.")
+                    if profile.short_ranges and self._download_ranges_or_refresh(
+                        url,
+                        page_ref,
+                        player_ref,
+                        custom_http_headers,
+                        os.path.join(task_temp_dir, f"{clean_file_title}.mp4"),
+                        task_id,
+                        profile.range_connections,
+                        progress_hook,
+                        rate_limit_bytes,
+                        piece_seconds=profile.piece_seconds,
+                    ):
+                        pass
+                    elif profile.live_aria2:
                         self._download_live_aria2(
                             url,
                             custom_http_headers,
@@ -1626,94 +2206,20 @@ class AurionDownloader:
                         info = self._extract_with_yt_dlp(
                             ydl_opts, url, task_id, use_fragment_limiter=is_segmented_stream
                         )
-                except Exception as dl_err:
-                    err_str = str(dl_err)
-                    if "TASK_CANCELLED_BY_USER" in err_str:
-                        raise dl_err
-
-                    # Recuperación HLS/DASH: reducir concurrencia solo ante fallos transitorios.
-                    if is_segmented_stream and is_retryable_segment_error(err_str):
-                        recovery_error = dl_err
-                        for fallback_workers in fragment_fallback_levels(threads_count):
-                            print(
-                                f"[Core Rescate {profile.protocol.upper()}] Reintentando con "
-                                f"{fallback_workers} fragmentos simultáneos..."
-                            )
-                            recovery_opts = dict(ydl_opts)
-                            recovery_opts['concurrent_fragment_downloads'] = fallback_workers
-                            recovery_opts['fragment_retries'] = 50
-                            try:
-                                info = self._extract_with_yt_dlp(
-                                    recovery_opts, url, task_id, use_fragment_limiter=True
-                                )
-                                recovery_error = None
-                                recovered_transfer = True
-                                print(
-                                    f"[Core Rescate {profile.protocol.upper()}] Recuperada "
-                                    f"con {fallback_workers} fragmentos simultáneos."
-                                )
-                                break
-                            except Exception as recovery_exc:
-                                if "TASK_CANCELLED_BY_USER" in str(recovery_exc):
-                                    raise recovery_exc
-                                recovery_error = recovery_exc
-                                print(
-                                    f"[Core Rescate {profile.protocol.upper()}] "
-                                    f"También falló con {fallback_workers}: {recovery_exc}"
-                                )
-
-                        if recovery_error is not None and url != raw_url:
-                            print(
-                                f"[Core Rescate {profile.protocol.upper()}] "
-                                "Probando la URL original del reproductor..."
-                            )
-                            original_opts = dict(ydl_opts)
-                            original_opts['concurrent_fragment_downloads'] = (
-                                fragment_fallback_levels(threads_count)[-1]
-                                if fragment_fallback_levels(threads_count)
-                                else threads_count
-                            )
-                            try:
-                                info = self._extract_with_yt_dlp(
-                                    original_opts, raw_url, task_id, use_fragment_limiter=True
-                                )
-                                recovery_error = None
-                                recovered_transfer = True
-                            except Exception as original_exc:
-                                if "TASK_CANCELLED_BY_USER" in str(original_exc):
-                                    raise original_exc
-                                recovery_error = original_exc
-
-                        if recovery_error is not None:
-                            raise recovery_error
-
-                    # Rescate 1: Si Aria2 fue rechazado por MixDrop/Streamtape, descargar con el motor nativo de yt-dlp sin Aria2
-                    elif 'external_downloader' in ydl_opts:
-                        print("[Core Rescate] Aria2 rechazado por el CDN, descargando con stream directo nativo...")
-                        native_opts = dict(ydl_opts)
-                        native_opts.pop('external_downloader', None)
-                        native_opts.pop('external_downloader_args', None)
-                        try:
-                            info = self._extract_with_yt_dlp(native_opts, url, task_id)
-                        except Exception:
-                            if page_ref and page_ref != url:
-                                refreshed_url = self._resolve_embed_to_direct_stream(page_ref, page_ref)
-                                if refreshed_url and refreshed_url != url:
-                                    info = self._extract_with_yt_dlp(native_opts, refreshed_url, task_id)
-                    elif url != raw_url:
-                        print("[Core Rescate] Master rechazado, descargando stream original a 32 hilos...")
-                        info = self._extract_with_yt_dlp(
-                            ydl_opts, raw_url, task_id, use_fragment_limiter=is_segmented_stream
-                        )
-                    elif any(k in err_str for k in ["Conversion failed", "Postprocessing", "FFmpegPostProcessorError"]):
-                        existing = [
-                            f for f in os.listdir(task_temp_dir)
-                            if not f.endswith('.part') and os.path.getsize(os.path.join(task_temp_dir, f)) > 2 * 1024 * 1024
-                        ]
-                        if not existing:
-                            raise dl_err
-                    else:
-                        raise dl_err
+                    self._check_video(task_temp_dir, info, trial)
+                except Exception as error:
+                    if "TASK_CANCELLED_BY_USER" in str(error):
+                        raise
+                    # Con otro reproductor a mano no se insiste. Y si es otro vídeo, insistir no lo cambia
+                    if trial and (not trial.is_patient or failure_reason(error) == DIFFERENT):
+                        raise
+                    info = self._rescue_transfer(
+                        error, ydl_opts, [url, raw_url], task_id, task_temp_dir, is_segmented_stream,
+                        lambda: self._refresh_direct_link(url, page_ref, user_agent, player_ref, language),
+                    )
+                    recovered_transfer = True
+                    if trial:
+                        self._check_video(task_temp_dir, info, trial)
 
             height = 'N/A'
             if info:
@@ -1780,6 +2286,9 @@ class AurionDownloader:
                                 os.remove(source_temp)
                             except Exception as move_err:
                                 print(f"[Core] Error final moviendo archivo: {move_err}")
+
+            elif not is_yt:
+                raise DownloadFailure(NOT_A_VIDEO, "El servidor no ha entregado ningún vídeo.")
 
             real_file_bytes = 0
             if os.path.exists(final_file_path):
@@ -1887,6 +2396,13 @@ class AurionDownloader:
                         f"window.updateDownloadProgress && window.updateDownloadProgress('{task_id}', 0, 'Cancelado', 'Cancelado');"
                     )
                 self._force_remove_temp_dir(task_temp_dir)
+            elif trial and not trial.is_last and failure_reason(e) != NO_SPACE:
+                trial.reason = failure_reason(e)
+                record_download_event("changed", {
+                    "protocol": profile.protocol, "host": diagnostic_host, "host_class": profile.host_class,
+                    "duration_seconds": round(max(time.monotonic() - transfer_started_at, 0), 2), "reason": trial.reason,
+                })
+                return TRY_NEXT
             else:
                 record_download_event("failed", {
                     "protocol": profile.protocol,
@@ -1894,6 +2410,7 @@ class AurionDownloader:
                     "host_class": profile.host_class,
                     "duration_seconds": round(max(time.monotonic() - transfer_started_at, 0), 2),
                     "error_type": type(e).__name__,
+                    "reason": failure_reason(e),
                     "peak_active_fragments": self.fragment_limiter.snapshot()["peak_active_fragments"],
                 })
                 import traceback
@@ -1907,17 +2424,17 @@ class AurionDownloader:
                         "id": task_id, "state": "error",
                         "message": str(e) if readable else friendly_error(e),
                     })
-                elif self.bridge and self.bridge._window:
-                    self.bridge._window.evaluate_js(
-                        f"window.updateDownloadProgress && window.updateDownloadProgress('{task_id}', 0, 'Error', 'Error');"
-                    )
+                else:
+                    self._show_task_state(task_id, 0, 'Error', 'Error', failure_reason(e))
             return False
         finally:
             self._force_remove_temp_dir(task_temp_dir)
-            with self.lock:
-                self.cancelled_tasks.discard(task_id)
-                getattr(self, "active_task_ids", set()).discard(task_id)
-            self.fragment_limiter.clear_cancelled(task_id)
+            # Si toca otro reproductor la tarea sigue viva: una cancelación que llegue ahora cuenta
+            if not (trial and trial.reason):
+                with self.lock:
+                    self.cancelled_tasks.discard(task_id)
+                    getattr(self, "active_task_ids", set()).discard(task_id)
+                self.fragment_limiter.clear_cancelled(task_id)
             progress_attr = f"_p_{task_id}"
             if hasattr(self, progress_attr):
                 try:

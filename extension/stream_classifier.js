@@ -66,7 +66,7 @@ function classifyStreamUrl(rawUrl, contentType = "") {
 
 const IGNORED_FILE_EXTENSION = /\.(?:ts|m4s|aac|vtt|srt|key|css|png|jpe?g|gif|svg|woff2?)$/i;
 const IGNORED_SEGMENT = /\/(?:(?:init|seg|segment|frag|fragment)(?:[-_.]?[av]?\d[\w.-]*)?|chunk[-_.]?\w*\d[\w.-]*)\.(?:mp4|webm|mkv)$/i;
-const IGNORED_HOST = /(?:doubleclick|googlesyndication|google-analytics|popads|exoclick)/i;
+const IGNORED_HOST = /(?:doubleclick|googlesyndication|google-analytics|popads|exoclick|(?:^|\.)(?:test-videos\.co\.uk|sample-videos\.com)$)/i;
 const IGNORED_PATH = /\/(?:ads?|analytics|ping)(?:\/|$)|\/vast\.xml$|preroll/i;
 const EMBED_PAGE_PATH = /\/(?:embed|e)\/|\/embed\.html$/i;
 

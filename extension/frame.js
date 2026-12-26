@@ -96,9 +96,12 @@
         frameUrl: window.location.href
       }, '*');
     }
-    if (/^https?:/i.test(source) && source !== reportedSource) {
-      reportedSource = source;
-      tell({ type: 'DOM_VIDEO_SRC_FOUND', url: source, frameUrl: window.location.href });
+    // Se repite al saber cuánto dura: un anuncio de medio minuto no es un episodio.
+    const seconds = Number.isFinite(video.duration) ? video.duration : 0;
+    const report = `${source} ${seconds > 0}`;
+    if (/^https?:/i.test(source) && report !== reportedSource) {
+      reportedSource = report;
+      tell({ type: 'DOM_VIDEO_SRC_FOUND', url: source, frameUrl: window.location.href, seconds });
     }
     return video.videoHeight > 0;
   }

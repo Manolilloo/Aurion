@@ -71,11 +71,21 @@
       if (match) return { series: match[1], season: 0, episode: Number(match[2]) };
 
       match = text.match(/^(.+?)\s+(\d{1,4})$/);
-      if (match && Number(match[2]) === Number(lastNumber)) {
+      if (match && Number(match[2]) === Number(lastNumber) && !/^(?:episodio|cap[ií]tulo)$/i.test(match[1])) {
         return { series: match[1], season: 0, episode: Number(match[2]) };
       }
     }
-    return null;
+    // AnimeAV1 solo pone «Episodio 9» en su encabezado: el nombre está en el título de la pestaña
+    const tab = (document.title || '').match(/^(.+?)\s+Episodio\s+(\d{1,4})\b.*\bAnimeAV1$/i);
+    return tab ? { series: tab[1], season: 0, episode: Number(tab[2]) } : null;
+  }
+
+  // La portada, el buscador o el directorio también mueven vídeos, pero ninguno es un episodio.
+  function isWatchPage() {
+    const { pathname = '', search = '', hash = '' } = window.location;
+    const path = pathname.toLowerCase().replace(/\/+$/, '');
+    if (!path) return /^#!?\//.test(hash) || /[?&](?!(?:s|q|p|page|utm_\w+)=)\w+=/.test(search);
+    return !/^\/(?:(?:home|inicio|directorio|animes?|browse|calendario|horario|emision|en-emision|populares?|peliculas?|movies|series|login|registro|perfil)(?:\/page\/\d+)?|(?:buscar|search|generos?|genres?)(?:\/.*)?)$/.test(path);
   }
 
   function getCleanMediaTitle() {
@@ -239,6 +249,9 @@
     return cleanTitle || 'Episodio';
   }
 
+  // En las webs conocidas la barra es la de series_page.js mientras entienda la página
+  const isTaken = () => Boolean(globalThis.AurionSeriesPage?.isActive());
+
   function renderBar() {
     if (!bar || !activeMedia) return;
     const current = delivery.url === activeMedia.url ? delivery : { state: 'idle', message: '' };
@@ -264,10 +277,14 @@
         payload: {
           page_title: getCleanMediaTitle(),
           page_url: media.pageUrl || window.location.href,
+          web_url: window.location.href,
           stream_url: media.url,
           protocol: media.protocol || 'http',
           resolution: media.resolution || 'Auto',
-          bytes: media.bytes || 0
+          bytes: media.bytes || 0,
+          player_url: media.playerUrl || '',
+          accept_language: media.language || '',
+          players: await AurionPlayers.read(media)
         }
       });
     } catch (_) {
@@ -280,6 +297,7 @@
     } else {
       let message = 'Aurion no ha aceptado este vídeo';
       if (result?.reload) message = 'Recarga la página y prueba otra vez';
+      else if (result?.isEmpty) message = 'Vídeo vacío: prueba otro servidor';
       else if (result?.offline) message = 'Abre Aurion y prueba otra vez';
       delivery = { url: media.url, state: 'error', message };
     }
@@ -291,17 +309,20 @@
     detectedStreams = [];
     chosenUrl = '';
     watching = null;
+    globalThis.AurionSeriesPage?.onMedia?.(null);
     hideBar();
   }
 
   function showMedia(media, list = []) {
     if (!media || !media.url) return;
+    if (!isWatchPage()) return clearMedia();
     watchPlayers();
     detectedStreams = list.length > 0 ? list : [media];
     activeMedia = detectedStreams.find(x => x.url === chosenUrl) || media;
 
     applyWatchedQuality();
-    if (dismissed || !document.body) return;
+    if (isTaken()) globalThis.AurionSeriesPage.onMedia?.(activeMedia);
+    if (dismissed || !document.body || isTaken()) return;
     bar ||= AurionPlayerBar.create({
       onSend: sendActiveMedia,
       onChoose: (index) => {
@@ -320,6 +341,14 @@
     // La página puede recolocar el reproductor sin avisar.
     placeTimer ||= setInterval(keepInPlace, 2000);
   }
+
+  // Aunque la barra sea la otra, lo que se está viendo se envía igual
+  async function sendWatched() {
+    await sendActiveMedia();
+    return delivery;
+  }
+
+  globalThis.AurionPage = { sendWatched, hide: hideBar, refresh: () => { if (activeMedia) showMedia(activeMedia, detectedStreams); } };
 
   function hideBar() {
     clearInterval(placeTimer);
@@ -359,7 +388,10 @@
         renderBar();
       }
     } else if (msg.type === 'AURION_CLEAN_TITLE') {
-      sendResponse({ title: getCleanMediaTitle() });
+      sendResponse({ title: getCleanMediaTitle(), isWatchPage: isWatchPage(), artwork: globalThis.AurionPlayerBar?.findArtwork() || '' });
+    } else if (msg.type === 'AURION_PLAYERS') {
+      AurionPlayers.read(msg.media).then((players) => sendResponse({ players }));
+      return true;
     }
     return false;
   });

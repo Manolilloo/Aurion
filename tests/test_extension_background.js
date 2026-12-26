@@ -7,13 +7,14 @@ const vm = require("node:vm");
 const EXTENSION_DIR = path.join(__dirname, "../extension");
 const EXTENSION_ID = "abcdefghijklmnopabcdefghijklmnop";
 const PLAYER = "https://player.example";
+const EPISODE = "#EXTM3U\n#EXTINF:1440,\nseg-1.ts\n#EXT-X-ENDLIST";
 const read = (name) => fs.readFileSync(path.join(EXTENSION_DIR, name), "utf8");
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 // Los objetos creados dentro de vm tienen otro prototipo: se comparan como datos.
 const plain = (value) => JSON.parse(JSON.stringify(value));
 
 function startBackground({ session = {}, local = {}, version = null, codeVersion = version, agent = "", brands = [], cookies = [], syncCookies = false, onFetch, onNative,
-  tabs = [{ id: 1, url: "https://portal.example/ver/demo-1" }], customHosts = ["portal.example"] } = {}) {
+  tabs = [{ id: 1, url: "https://portal.example/ver/demo-1" }], customHosts = ["portal.example"], frames = [] } = {}) {
   const listeners = {};
   const filters = {};
   const event = (name) => ({
@@ -33,7 +34,7 @@ function startBackground({ session = {}, local = {}, version = null, codeVersion
   const documents = new Map([["doc-1", true]]);
 
   const chrome = {
-    webRequest: { onBeforeRequest: event("request"), onHeadersReceived: event("headers"), onBeforeRedirect: event("redirect") },
+    webRequest: { onBeforeRequest: event("request"), onHeadersReceived: event("headers"), onBeforeRedirect: event("redirect"), onSendHeaders: event("sending") },
     runtime: { getURL: (file) => `chrome-extension://aurion/${file}`, id: EXTENSION_ID, onMessage: event("message"), onStartup: event("startup"), onInstalled: event("installed"),
       getManifest: () => { if (!version) throw new Error("sin saludo"); return { version }; },
       reload: () => { reloads.count += 1; },
@@ -74,7 +75,7 @@ function startBackground({ session = {}, local = {}, version = null, codeVersion
       },
       onChanged: event("changed")
     },
-    webNavigation: { onBeforeNavigate: event("navigate"), onCommitted: event("committed") },
+    webNavigation: { getFrame: async ({ frameId }) => ({ url: `${PLAYER}/e/${frameId}` }), getAllFrames: async () => frames, onBeforeNavigate: event("navigate"), onCommitted: event("committed") },
     contextMenus: { onClicked: event("menu"), removeAll: async () => { menus.length = 0; }, create: (menu) => menus.push(menu) },
     alarms: { create() {}, clear() {}, onAlarm: event("alarm") },
     scripting: {
@@ -97,12 +98,12 @@ function startBackground({ session = {}, local = {}, version = null, codeVersion
   const fetchStub = async (url, options = {}) => {
     fetches.push({ url: String(url), options, rules: [...rules.values()] });
     return onFetch?.(String(url), options)
-      || { ok: true, url: String(url), headers: { get: () => null }, text: async () => "#EXTM3U" };
+      || { ok: true, url: String(url), headers: { get: () => null }, text: async () => EPISODE };
   };
 
   const context = vm.createContext({
     navigator: { userAgent: agent, userAgentData: { brands: brands.map((brand) => ({ brand })) } },
-    chrome, fetch: fetchStub, URL, AbortController, setTimeout, clearTimeout, TextEncoder, TextDecoder, console
+    chrome, fetch: fetchStub, URL, AbortController, AbortSignal, atob, setTimeout, clearTimeout, TextEncoder, TextDecoder, console
   });
   context.importScripts = (...names) => names.forEach((name) => vm.runInContext(read(name), context));
   vm.runInContext(read("worker.js").replace(/(CODE_VERSION = )'[^']+'/, `$1'${codeVersion}'`)
@@ -284,7 +285,7 @@ async function openPopup({ url = "https://jkanime.net/demo/1/", local = {}, medi
 }
 
 test("the popup sends the stream type and the player address", async () => {
-  const media = { url: "https://cdn.example/play/9f8a", protocol: "hls", resolution: "1080p", bytes: 5, pageUrl: PLAYER, source: "HLS STREAM" };
+  const media = { url: "https://cdn.example/play/9f8a", protocol: "hls", resolution: "1080p", bytes: 5, pageUrl: PLAYER, playerUrl: `${PLAYER}/e/abc`, language: "es-ES,es;q=0.6", source: "HLS STREAM" };
   const { elements, posts } = await openPopup({ mediaList: [media] });
   const [label, button] = elements["detected-streams-list"].children[0].children;
   assert.equal(label.textContent, "1080p, unos 1 MB");
@@ -292,7 +293,7 @@ test("the popup sends the stream type and the player address", async () => {
   assert.equal(button.textContent, "Enviado");
   assert.deepEqual(posts, [{
     page_title: "Demo - Ep 1", page_url: PLAYER, stream_url: media.url,
-    protocol: "hls", resolution: "1080p", bytes: 5
+    protocol: "hls", resolution: "1080p", bytes: 5, player_url: `${PLAYER}/e/abc`, accept_language: "es-ES,es;q=0.6", players: []
   }]);
 
   const closed = await openPopup({ mediaList: [media], isAurionOpen: false });
@@ -326,7 +327,7 @@ const MASTER = `#EXTM3U
 #EXT-X-STREAM-INF:BANDWIDTH=4000000,RESOLUTION=1920x1080,AUDIO="a"
 index-v1.m3u8?t=2
 #EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=90000,URI="iframes.m3u8"`;
-const text = (body) => (url) => ({ ok: true, url, headers: { get: () => null }, text: async () => (url.includes("master") ? body : "#EXTM3U") });
+const text = (body) => (url) => ({ ok: true, url, headers: { get: () => null }, text: async () => (url.includes("master") ? body : EPISODE) });
 
 test("a split stream offers only the complete video, never a loose track", async () => {
   const base = "https://cdn.example/hls/abc/";
@@ -349,7 +350,7 @@ test("a split stream offers only the complete video, never a loose track", async
 test("a playlist proxy that only changes its parameters does not hide itself", async () => {
   const app = startBackground({
     onFetch: (url) => ({ ok: true, url, headers: { get: () => null }, text: async () => (
-      url.endsWith("id=1") ? "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1280x720\n/hls.m3u8?id=2" : "#EXTM3U"
+      url.endsWith("id=1") ? "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1,RESOLUTION=1280x720\n/hls.m3u8?id=2" : EPISODE
     ) })
   });
   app.request("https://cdn.example/hls.m3u8?id=1");
@@ -357,6 +358,109 @@ test("a playlist proxy that only changes its parameters does not hide itself", a
   app.request("https://cdn.example/hls.m3u8?id=2");
   await settle();
   assert.deepEqual((await app.media()).map((item) => item.url), ["https://cdn.example/hls.m3u8?id=1"]);
+});
+
+const answer = (body, type = null, status = 200) => (url) => ({
+  ok: status < 400, status, url, headers: { get: (name) => (name === "content-type" ? type : null) }, text: async () => body
+});
+const list = (seconds) => `#EXTM3U\n#EXTINF:${seconds},\nseg-1.ts\n#EXT-X-ENDLIST`;
+
+test("only real episodes are offered: nothing empty, no ads and no loose audio", async () => {
+  const quality = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1280x720\nindex-v1.m3u8';
+  const byAddress = (variant) => (url) => answer(url.includes("master") ? quality : variant)(url);
+  const cases = [
+    ["vacía", answer("#EXTM3U\n#EXT-X-ENDLIST"), 0],
+    ["una página", answer("<html>No encontrado</html>"), 0],
+    ["un anuncio", answer(list(30)), 0],
+    ["solo audio", answer('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=90000,CODECS="mp4a.40.2"\na.m3u8'), 0],
+    ["calidades de un anuncio", byAddress(list(20)), 0],
+    ["calidades vacías", byAddress("#EXTM3U"), 0],
+    ["un corto de tres minutos", answer(list(180)), 1],
+    ["un episodio", byAddress(list(1440)), 1],
+    ["no se deja mirar", answer("", null, 403), 1]
+  ];
+  for (const [name, onFetch, expected] of cases) {
+    const app = startBackground({ onFetch });
+    app.request("https://cdn.example/hls/master.m3u8");
+    await settle();
+    assert.equal((await app.media()).length, expected, name);
+  }
+});
+
+test("the announced size follows the real length", async () => {
+  const quality = '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1610469,AVERAGE-BANDWIDTH=1000000,RESOLUTION=1280x720\nindex-v1.m3u8';
+  const app = startBackground({ onFetch: (url) => answer(url.includes("master") ? quality : list(420))(url) });
+  app.request("https://cdn.example/hls/master.m3u8");
+  await settle();
+  assert.equal((await app.media())[0].bytes, 1000000 * 420 / 8);
+});
+
+test("a direct file that is tiny, short or not a video disappears", async () => {
+  const url = "https://cdn.example/v/spot.mp4";
+  const tiny = startBackground();
+  tiny.request(url, { type: "media" });
+  await settle();
+  assert.equal((await tiny.media()).length, 1);
+  tiny.headers(url, { "content-type": "video/mp4", "content-range": "bytes 0-99/900000" });
+  await settle();
+  assert.equal((await tiny.media()).length, 0);
+  assert.equal(tiny.sent.at(-1).media, null);
+  tiny.request(url, { type: "media" });
+  await settle();
+  assert.equal((await tiny.media()).length, 0);
+
+  const short = startBackground();
+  const frame = { tab: { id: 1, url: "https://portal.example/ver/demo-1" }, frameId: 2, url: `${PLAYER}/e/1`, documentId: "doc-1" };
+  short.message({ type: "DOM_VIDEO_SRC_FOUND", url, frameUrl: frame.url, seconds: 0 }, frame);
+  await settle();
+  assert.equal((await short.media()).length, 1);
+  short.message({ type: "DOM_VIDEO_SRC_FOUND", url, frameUrl: frame.url, seconds: 15 }, frame);
+  assert.equal((await short.media()).length, 0);
+
+  const page = startBackground({ onFetch: answer("", "text/html; charset=utf-8") });
+  page.request(url, { type: "media" });
+  await settle();
+  assert.equal((await page.media()).length, 0);
+});
+
+test("the languages the browser declares travel with the video", async () => {
+  const app = startBackground();
+  const url = "https://cdn.example/hls/master.m3u8";
+  app.request(url);
+  app.listeners.sending.forEach((fn) => fn({ url, tabId: 1, frameId: 2, requestHeaders: [{ name: "Accept-Language", value: "es-ES,es;q=0.6" }] }));
+  await settle();
+  assert.equal((await app.media())[0].language, "es-ES,es;q=0.6");
+  const [rule] = app.fetches.find((call) => call.url === url).rules;
+  assert.deepEqual(rule.action.requestHeaders.at(-1), { header: "accept-language", operation: "set", value: "es-ES,es;q=0.6" });
+});
+
+test("a chunk of unknown total is not taken for the whole file", async () => {
+  const app = startBackground();
+  const url = "https://cdn.example/v/ep.mp4";
+  app.request(url, { type: "media" });
+  app.headers(url, { "content-type": "video/mp4", "content-length": "3000000", "content-range": "bytes 0-2999999/*" });
+  await settle();
+  assert.deepEqual((await app.media()).map((item) => item.bytes), [0]);
+});
+
+test("each video remembers its player, and an empty one is never delivered", async () => {
+  const url = "https://cdn.example/hls/master.m3u8";
+  let body = "";
+  const app = startBackground({ onFetch: (address) => (address.includes("6800") ? undefined : answer(body, null, body ? 200 : 403)(address)) });
+  app.request(url);
+  await settle();
+  const [item] = await app.media();
+  assert.equal(item.playerUrl, `${PLAYER}/e/2`);
+
+  const send = (payload) => app.ask({ type: "AURION_ENQUEUE", payload: { page_url: PLAYER, protocol: "hls", ...payload } });
+  const delivered = () => app.fetches.filter((call) => call.url.endsWith("/api/enqueue")).length;
+  assert.equal((await send({ stream_url: "" })).isEmpty, true);
+  body = "#EXTM3U";
+  assert.equal((await send({ stream_url: url })).isEmpty, true);
+  assert.equal(delivered(), 0);
+  body = list(1400);
+  assert.equal((await send({ stream_url: url })).ok, true);
+  assert.equal(delivered(), 1);
 });
 
 test("a redirected video appears once, with its final address", async () => {
@@ -514,6 +618,11 @@ test("every episode of a series gets the name shown on the page, whatever its ad
   for (const [address, heading, expected] of cases) assert.equal(cleanTitle(address, "", heading), expected);
 });
 
+test("AnimeAV1 names the series only in the tab", () => {
+  assert.equal(cleanTitle("https://animeav1.com/media/demons-crest/9", "Demons' Crest Episodio 9 Sub Español Online en HD - AnimeAV1", "Episodio 9"), "Demons' Crest - Ep 9");
+  assert.equal(cleanTitle("https://animeav1.com/media/one-piece/1100", "One Piece Episodio 1100 Sub Español Online en HD - AnimeAV1", "Episodio 1100"), "One Piece - Ep 1100");
+});
+
 test("a heading that is not an episode does not replace the other sources", () => {
   assert.equal(cleanTitle("https://portal.example/ver/demo-3", "Demo 3 - Portal", "Bienvenido a Portal 2"), "Demo - Ep 3");
 });
@@ -538,6 +647,7 @@ function createBarPage() {
     AurionPlayerBar: { create: () => ({ render: (view) => { page.shown = view.media.resolution; }, show() {}, hide() {}, place() {} }) },
     document: { title: "Demo", body: {}, documentElement: {}, querySelectorAll: () => [], getElementById: () => null, addEventListener() {} }
   }));
+  page.goTo = (address) => { window.location = new URL(address); };
   page.detect = (media) => page.fromExtension({ type: "AURION_MEDIA_DETECTED", media: { ...media } }, {}, () => {});
   page.watching = (src, resolution) => page.fromFrame({
     source: {}, origin: "https://player.example",
@@ -573,6 +683,20 @@ test("a list with several qualities keeps the best one while a lower one is play
   page.detect({ url: "https://cdn.example/master.m3u8", protocol: "hls", resolution: "1080p" });
   page.watching("blob:https://player.example/1", "480p");
   assert.equal(page.shown, "1080p");
+});
+
+test("the bar only appears on episodes and films, not on listings", () => {
+  const film = { url: "https://cdn.example/a.m3u8", protocol: "hls", resolution: "720p" };
+  const shows = (address) => {
+    const page = createBarPage();
+    page.goTo(address);
+    page.detect(film);
+    return Boolean(page.shown);
+  };
+  for (const address of ["https://jkanime.net/death-note/1/", "https://jkanime.net/kimi-no-suizou/pelicula/", "https://animeflv.net/ver/demo-1",
+    "https://portal.example/pelicula/kimi-no-suizou", "https://portal.example/?ep=123", "https://portal.example/#/ver/demo"]) assert.equal(shows(address), true, address);
+  for (const address of ["https://animeflv.net/", "https://animeflv.net/?s=demo", "https://jkanime.net/directorio/", "https://jkanime.net/buscar/demo/",
+    "https://portal.example/peliculas/page/2", "https://portal.example/genero/accion"]) assert.equal(shows(address), false, address);
 });
 
 const greetings = (app) => app.fetches.filter((item) => item.url.endsWith("/api/hello")).map((item) => JSON.parse(item.options.body));
@@ -663,10 +787,10 @@ function loadSites() {
 
 test("only anime sites count, whatever their domain is this month", () => {
   const { isSiteUrl } = loadSites();
-  const yes = ["https://www3.animeflv.net/ver/x-1", "https://animeflv.net/", "https://jkanime.net/x/1/", "https://monoschinos2.com/ver/x",
+  const yes = ["https://animeav1.com/media/one-piece/1100", "https://www3.animeflv.net/ver/x-1", "https://animeflv.net/", "https://animeflv.or.at/anime/x/", "https://jkanime.net/x/1/", "https://monoschinos2.com/ver/x",
     "https://monoschinos.st/", "https://tioanime.com/ver/x-1", "https://veranime.ninja/ver/x/"];
   const no = ["https://www.youtube.com/watch?v=1", "https://www.twitch.tv/x", "https://x.com/i/status/1", "https://myanimelist.net/anime/1",
-    "https://animeflv.malo.example/", "https://noesjkanime.net/", "https://example.com/?u=jkanime.net", "chrome://extensions", "file:///C:/jkanime.net/a.html", ""];
+    "https://animeflv.malo.example/", "https://otra.or.at/", "https://noesjkanime.net/", "https://example.com/?u=jkanime.net", "chrome://extensions", "file:///C:/jkanime.net/a.html", ""];
   yes.forEach((url) => assert.equal(isSiteUrl(url), true, url));
   no.forEach((url) => assert.equal(isSiteUrl(url), false, url));
   assert.equal(isSiteUrl("https://www4.animeflv.net/ver/x", { disabledHosts: ["www3.animeflv.net"] }), false);
@@ -699,7 +823,7 @@ test("opening an episode starts it and leaving the site stops it", async () => {
   await settle();
   await app.navigate("https://jkanime.net/demo/1/");
   assert.deepEqual(watched(app), WATCHED);
-  assert.deepEqual(app.injected, ["1/top: page_network_observer.js MAIN", "1/top: frame.js player_bar.js content.js"]);
+  assert.deepEqual(app.injected, ["1/top: page_network_observer.js MAIN", "1/top: guard.js players.js frame.js player_bar.js series.js series_sites.js series_page.js content.js"]);
 
   app.injected.length = 0;
   for (const fn of app.listeners.committed) {
@@ -725,7 +849,7 @@ test("a request that wakes the extension up is not lost", async () => {
   app.request("https://cdn.example/hls/master.m3u8");
   await settle();
   assert.equal((await app.media()).length, 1);
-  assert.deepEqual(app.injected, ["1/top: page_network_observer.js MAIN", "1/top: frame.js player_bar.js content.js"]);
+  assert.deepEqual(app.injected, ["1/top: page_network_observer.js MAIN", "1/top: guard.js players.js frame.js player_bar.js series.js series_sites.js series_page.js content.js"]);
 });
 
 test("a site can be added and removed from the popup", async () => {
@@ -791,7 +915,7 @@ test("YouTube links are read whatever their shape, and a video inside a list is 
   const video = "https://www.youtube.com/watch?v=dQw4w9WgXcQ";
   for (const url of [video, `${video}&list=PL1234567890&index=2&t=30s`, "https://youtu.be/dQw4w9WgXcQ?si=abc", "https://www.youtube.com/shorts/dQw4w9WgXcQ",
     "https://m.youtube.com/watch?v=dQw4w9WgXcQ", "https://www.youtube.com/live/dQw4w9WgXcQ?feature=share"]) {
-    assert.deepEqual(plain(readYoutubeLink(url)), { kind: "video", url: video }, url);
+    assert.deepEqual(plain(readYoutubeLink(url)), { kind: "video", url: video, image: "https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg" }, url);
   }
   assert.deepEqual(plain(readYoutubeLink("https://www.youtube.com/playlist?list=PL1234567890")),
     { kind: "playlist", url: "https://www.youtube.com/playlist?list=PL1234567890" });
@@ -906,4 +1030,87 @@ test("the popup on YouTube opens the video instead of offering to use the site",
   await elements["btn-open-youtube"].handlers.click();
   assert.equal(messages.at(-1).type, "AURION_OPEN_YOUTUBE");
   assert.equal((await openPopup({ url: "https://www.youtube.com/" })).elements["btn-open-youtube"].hidden, true);
+});
+
+test("comprueba si un reproductor sigue vivo y solo dice que no cuando lo sabe", async () => {
+  const VOE = "https://voe.sx/e/f4kgb9d3ks3k", MP4 = "https://www.mp4upload.com/embed-vx1hi9qggcr9.html", MEGA = `https://mega.nz/embed/QvVFWRSC#${"K".repeat(43)}`;
+  let answers = {};
+  const app = startBackground({ onFetch: (url) => {
+    const name = ["ok.ru", "jkanime", "voe.sx", "mp4upload", "mega.co.nz", "bysekoze.com/api/videos/g4akha9irq88/embed/details"].find((each) => url.includes(each));
+    const [status, body] = answers[name] || [500, ""];
+    return { ok: status < 400, status, url, headers: { get: () => null }, text: async () => body };
+  } });
+  const page = { tab: { id: 1, url: "https://veranime.ninja/ver/demo-1/" }, url: "https://veranime.ninja/ver/demo-1/", frameId: 0 };
+  const ask = (players, sender = page) => app.ask({ type: "AURION_ALIVE", players }, sender).then(plain);
+  const gone = "<title>Video removed</title>";
+  const JK = "https://jkanime.net/jkplayer/um?e=cHJvWi9YNkswZzZQ";
+  for (const [given, players, isAlive] of [
+    [{ "voe.sx": [404, ""], mp4upload: [200, gone] }, [VOE, MP4], false],
+    [{ "voe.sx": [404, ""], mp4upload: [200, "<title>Episodio</title>"] }, [VOE, MP4], true],
+    [{ "voe.sx": [403, ""], mp4upload: [200, gone] }, [VOE, MP4], null],
+    [{ "mega.co.nz": [200, "[-9]"] }, [MEGA], false],
+    [{ "mega.co.nz": [200, "[-3]"] }, [MEGA], null],
+    [{ "mega.co.nz": [200, '[{"s":9}]'] }, [MEGA], true],
+    [{}, [JK], true],
+    [{ "ok.ru": [200, '<div data-options="{&quot;flashvars&quot;:{}}">'] }, ["https://ok.ru/videoembed/6169809783327"], true],
+    [{ "ok.ru": [200, '<div class="vp_video_stub_txt">Видео заблокировано</div>'] }, ["https://ok.ru/videoembed/6169809783327"], false],
+    [{ "bysekoze.com/api/videos/g4akha9irq88/embed/details": [200, '{"title":"x"}'] }, ["https://bysekoze.com/e/g4akha9irq88"], true],
+    [{ "bysekoze.com/api/videos/g4akha9irq88/embed/details": [404, ""] }, ["https://bysekoze.com/e/g4akha9irq88"], false]
+  ]) {
+    answers = given;
+    assert.deepEqual(await ask(players), { ok: true, isAlive }, JSON.stringify(given));
+  }
+  assert.ok(!app.fetches.some((one) => JSON.stringify(one).includes("jkplayer")), "a JKAnime no se le pregunta: corta al que pide mucho");
+  const before = app.fetches.length;
+  assert.deepEqual(await ask(["http://127.0.0.1:6800/", "https://otra.example/x"]), { ok: false });
+  assert.deepEqual(await ask([VOE], { ...page, frameId: 2 }), { ok: false });
+  assert.equal(app.fetches.length, before);
+});
+
+test("el vídeo que sale dentro de Filemoon se reconoce por los marcos que lo contienen", async () => {
+  const frames = [
+    { frameId: 0, parentFrameId: -1, url: "https://veranime.ninja/ver/demo-1/" },
+    { frameId: 1, parentFrameId: 0, url: "https://bysekoze.com/e/g4akha9irq88" },
+    { frameId: 2, parentFrameId: 1, url: "https://ahetxy.example/7gpo/g4akha9irq88" }
+  ];
+  const url = "https://cdn.example/hls/master.m3u8";
+  for (const [chain, source] of [[frames, "Filemoon"], [frames.filter((frame) => frame.frameId !== 1), null]]) {
+    const app = startBackground({ frames: chain });
+    app.request(url);
+    await settle();
+    const [item] = await app.media();
+    assert.equal(item.isByHand, source === "Filemoon");
+    assert.equal(item.source === "Filemoon", source === "Filemoon");
+  }
+});
+
+test("solo una pestaña de VerAnime puede pedir los servidores de un episodio", async () => {
+  const page = '<button class="msp-lang" title="Latino" data-lang="1"></button><ul class="msp-list" data-lang="1"><button data-url="https://voe.sx/e/f4kgb9d3ks3k"></button></ul>';
+  const app = startBackground({ onFetch: (url) => (url.startsWith("https://marco.example") ? { ok: true, status: 200, url, headers: { get: () => null }, text: async () => page } : null) });
+  const from = (url, frameId = 0) => ({ tab: { id: 1, url }, url, frameId });
+  const ask = (sender, url = "https://marco.example/x") => app.ask({ type: "AURION_SERVERS", url }, sender).then(plain);
+  assert.deepEqual(await ask(from("https://veranime.ninja/ver/demo-1/")), { ok: true, languages: [{ name: "Latino", players: ["https://voe.sx/e/f4kgb9d3ks3k"], byHand: [] }] });
+  assert.equal(app.fetches.at(-1).options.credentials, "omit");
+  const before = app.fetches.length;
+  for (const [sender, url] of [
+    [from("https://malo.example/")], [from("https://veranime.malo.example/")], [from("https://veranime.ninja/ver/demo-1/", 3)],
+    [from("https://veranime.ninja/ver/demo-1/"), "http://127.0.0.1:6800/"], [from("https://veranime.ninja/ver/demo-1/"), "file:///C:/x"]
+  ]) assert.deepEqual(await ask(sender, url), { ok: false });
+  assert.equal(app.fetches.length, before);
+});
+
+test("las temporadas se preguntan a Aurion sin abrirlo si está cerrado", async () => {
+  let isOpen = true;
+  const app = startBackground({ onFetch: (url) => {
+    if (!url.endsWith("/api/seasons")) return null;
+    if (!isOpen) throw new Error("cerrado");
+    return { ok: true, status: 200, json: async () => ({ status: "ok", places: [0], marked: [0] }) };
+  } });
+  const ask = (sender) => app.ask({ type: "AURION_SEASONS", title: "Naruto", layout: [], episodes: [[1, 1]], extra: "x" }, sender).then(plain);
+  const page = { tab: { id: 1 }, url: "https://jkanime.net/naruto/" };
+  assert.deepEqual(await ask(page), { ok: true, guide: { status: "ok", places: [0], marked: [0] } });
+  assert.deepEqual(JSON.parse(app.fetches.at(-1).options.body), { title: "Naruto", layout: [], episodes: [[1, 1]] });
+  isOpen = false;
+  assert.deepEqual(await ask(page), { ok: false });
+  assert.equal(app.fetches.filter((item) => item.url.endsWith("/api/seasons")).length, 2);
 });

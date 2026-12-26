@@ -1,4 +1,4 @@
-"""Openings de una serie según AnimeThemes: nombre, autor y audio.
+"""Openings y endings de una serie según AnimeThemes: nombre, autor, episodios y audio.
 
 El audio se entrega por trozos porque su servidor no permite leerlo desde la interfaz, que
 lo necesita para sonar y para mover el vinilo al ritmo.
@@ -23,7 +23,7 @@ query ($id: [Int!]) {
       type
       sequence
       song { title { romaji native } performances { alias artist { name { main } } } }
-      animethemeentries { nsfw videos { nodes { audio { link } } } }
+      animethemeentries { episodes nsfw videos { nodes { audio { link } } } }
     }
   }
 }
@@ -49,8 +49,17 @@ def _audio_of(theme):
     return None
 
 
+def _episodes_of(theme):
+    """[[1, 47], [1000, 1000]] de "1-47" y "1000". Un final null es que aún suena."""
+    spans = []
+    for entry in theme.get("animethemeentries") or []:
+        for start, dash, end in re.findall(r"(\d+)(-?)(\d*)", str(entry.get("episodes") or "")):
+            spans.append([int(start), int(end) if end else None if dash else int(start)])
+    return spans
+
+
 def parse_openings(reply):
-    """Lista ordenada de {number, title, artist, audio}. El autor queda vacío si no consta."""
+    """Openings y después endings: {kind, number, title, artist, audio, episodes}. El autor queda vacío si no consta."""
     openings = {}
     for anime in (reply.get("data") or {}).get("findAnimeByExternalSite") or []:
         for theme in anime.get("animethemes") or []:
@@ -59,15 +68,19 @@ def parse_openings(reply):
             title = names.get("romaji") or names.get("native")
             audio = _audio_of(theme)
             number = theme.get("sequence") or 1
-            if theme.get("type") != "OP" or not title or not audio or number in openings:
+            key = (("OP", "ED").index(theme["type"]) if theme.get("type") in ("OP", "ED") else None, number)
+            if key[0] is None or not title or not audio or key in openings:
                 continue
             artists = []
             for performance in song.get("performances") or []:
                 name = performance.get("alias") or ((performance.get("artist") or {}).get("name") or {}).get("main")
                 if name and name not in artists:
                     artists.append(name)
-            openings[number] = {"number": number, "title": title, "artist": ", ".join(artists), "audio": audio}
-    return [openings[number] for number in sorted(openings)]
+            openings[key] = {
+                "kind": theme["type"], "number": number, "title": title, "artist": ", ".join(artists), "audio": audio,
+                "episodes": _episodes_of(theme),
+            }
+    return [openings[key] for key in sorted(openings)]
 
 
 def fetch_openings(anilist_id):

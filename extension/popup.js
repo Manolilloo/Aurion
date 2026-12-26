@@ -4,7 +4,7 @@
  */
 document.addEventListener('DOMContentLoaded', async () => {
   const $ = (id) => document.getElementById(id);
-  const SITE_NAMES = { animeflv: 'AnimeFLV', jkanime: 'JKAnime', monoschinos: 'Monoschinos', tioanime: 'TioAnime', veranime: 'VerAnime' };
+  const SITE_NAMES = { animeflv: 'AnimeFLV', jkanime: 'JKAnime', monoschinos: 'Monoschinos', tioanime: 'TioAnime', veranime: 'VerAnime', animeav: 'AnimeAV1' };
 
   const [[tab], settings] = await Promise.all([
     chrome.tabs.query({ active: true, currentWindow: true }),
@@ -61,12 +61,19 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // ---------------------------------------------------------------- vídeos
   // El mismo título limpio, con su episodio, que usa la barra.
-  async function getPageTitle() {
+  async function getPage() {
     try {
-      const reply = await chrome.tabs.sendMessage(tab.id, { type: 'AURION_CLEAN_TITLE' }, { frameId: 0 });
-      return reply?.title || tab.title;
+      return await chrome.tabs.sendMessage(tab.id, { type: 'AURION_CLEAN_TITLE' }, { frameId: 0 }) || {};
     } catch (_) {
-      return tab.title;
+      return {};
+    }
+  }
+
+  async function getPlayers(media) {
+    try {
+      return (await chrome.tabs.sendMessage(tab.id, { type: 'AURION_PLAYERS', media }, { frameId: 0 }))?.players || [];
+    } catch (_) {
+      return [];
     }
   }
 
@@ -89,22 +96,26 @@ document.addEventListener('DOMContentLoaded', async () => {
     const result = await ask({
       type: 'AURION_ENQUEUE',
       payload: {
-        page_title: await getPageTitle(),
+        page_title: (await getPage()).title || tab.title,
         page_url: media.pageUrl || tab.url,
         stream_url: media.url,
         protocol: media.protocol || 'http',
         resolution: media.resolution || 'Auto',
-        bytes: media.bytes || 0
+        bytes: media.bytes || 0,
+        player_url: media.playerUrl || '',
+        accept_language: media.language || '',
+        players: await getPlayers(media)
       }
     }, () => { button.textContent = 'Abriendo'; });
-    button.textContent = result?.ok ? 'Enviado' : result?.offline ? 'Abre Aurion' : 'No vale';
+    button.textContent = result?.ok ? 'Enviado' : result?.offline ? 'Abre Aurion' : result?.isEmpty ? 'Está vacío' : 'No vale';
     button.disabled = !result?.offline;
   }
 
   async function showVideos() {
     $('videos').hidden = !isOn;
     if (!isOn) return;
-    const { mediaList = [] } = await chrome.runtime.sendMessage({ type: 'GET_MEDIA_INFO', tabId: tab.id }) || {};
+    const { mediaList: found = [] } = await chrome.runtime.sendMessage({ type: 'GET_MEDIA_INFO', tabId: tab.id }) || {};
+    const mediaList = found.length && (await getPage()).isWatchPage === false ? [] : found;
     $('videos-empty').hidden = mediaList.length > 0;
     $('detected-streams-list').replaceChildren(...mediaList.map((media, index) => {
       const item = make('li');
@@ -114,6 +125,26 @@ document.addEventListener('DOMContentLoaded', async () => {
       item.append(make('span', '', AurionPlayerBar.describeMedia(media).join(', ') || `Vídeo ${index + 1}`), button);
       return item;
     }));
+  }
+
+  // ---------------------------------------------------------------- portada
+  /** Con una serie o un vídeo delante, el panel se viste con su imagen y sus colores. */
+  async function dress() {
+    const video = AurionSites.readYoutubeLink(tab?.url);
+    const page = video ? {} : isOn ? await getPage() : {};
+    const image = video?.image || page.artwork;
+    if (!image) return;
+    const { tone } = await chrome.runtime.sendMessage({ type: 'AURION_ART', url: image }).catch(() => null) || {};
+    if (!tone) return;
+    const { style } = document.documentElement;
+    style.setProperty('--light', tone.light);
+    style.setProperty('--dark', tone.dark);
+    style.setProperty('--image', `url("${image}")`);
+    document.querySelector('header').classList.add('has-art');
+    if (video) return;
+    $('cover').src = image;
+    $('cover').hidden = false;
+    if (page.title) $('site-domain').textContent = page.title;
   }
 
   // ---------------------------------------------------------------- YouTube
@@ -154,5 +185,6 @@ document.addEventListener('DOMContentLoaded', async () => {
   showSites();
   showYoutube();
   showSession();
+  dress();
   await showVideos();
 });

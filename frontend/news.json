@@ -1,5 +1,402 @@
 [
 {
+  "version": "2.12.1",
+  "date": "2026-12-26",
+  "title": "Más sitio para el tomo.",
+  "items": [
+    {
+      "kind": "better",
+      "title": "Una sola barra arriba",
+      "text": "El menú Sitios se va: las webs están dentro del tomo. El buscador sube a la barra y la portada crece."
+    }
+  ]
+},
+{
+  "version": "2.12.0",
+  "date": "2026-12-26",
+  "title": "El tomo por dentro, y JKAnime sin fallos.",
+  "items": [
+    {
+      "kind": "new",
+      "title": "El tomo, por dentro",
+      "text": "Al abrirlo pasan las hojas, las viñetas enseñan escenas de sus episodios y cada web sale como una lengüeta de su color."
+    },
+    {
+      "kind": "fixed",
+      "title": "Muchos episodios de JKAnime a la vez",
+      "text": "La web corta un cuarto de hora si se le pide todo de golpe. Ahora Aurion y la barra van con calma: tarda algo más en comprobar, pero no falla."
+    },
+    {
+      "kind": "better",
+      "title": "La barra, por encima de los anuncios",
+      "text": "Algunas webs ponen un anuncio invisible que se queda con tus clics. Los que des en la barra ya no llegan a él."
+    },
+    {
+      "kind": "new",
+      "title": "AnimeFLV vuelve",
+      "text": "Su lengüeta abre animeflv.or.at, con estrenos y series recientes. Recarga la extensión una vez."
+    },
+    {
+      "kind": "new",
+      "title": "Un servidor más: OK.ru",
+      "text": "Salva episodios antiguos de MonosChinos y TioAnime cuando los demás están borrados. Es más lento."
+    }
+  ]
+},
+{
+  "version": "2.11.0",
+  "date": "2026-12-26",
+  "title": "La temporada que eliges, ya marcada.",
+  "items": [
+    {
+      "kind": "new",
+      "title": "La web sigue a Aurion",
+      "text": "Elige una temporada en Aurion, entra en la web y la barra ya tiene marcados justo esos episodios."
+    },
+    {
+      "kind": "new",
+      "title": "Temporadas de verdad en la barra",
+      "text": "Naruto o One Piece salen por temporadas, no de 50 en 50. Hace falta tener Aurion abierto."
+    },
+    {
+      "kind": "new",
+      "title": "La burbuja de AnimeAV1",
+      "text": "Ya están en el tomo las seis webs donde puedes descargar."
+    },
+    {
+      "kind": "better",
+      "title": "Cada serie en su carpeta",
+      "text": "Naruto Shippuden, Dragon Ball Z y Boruto ya no se mezclan con la serie anterior."
+    }
+  ]
+},
+{
+  "version": "2.10.0",
+  "date": "2026-12-26",
+  "title": "Series enteras, en todas las webs.",
+  "items": [
+    {
+      "kind": "new",
+      "title": "Series enteras en todas las webs",
+      "text": "JKAnime, TioAnime, MonosChinos, AnimeFLV y AnimeAV1 funcionan como VerAnime: idioma, episodios y Descargar. Recarga la extensión una vez."
+    },
+    {
+      "kind": "new",
+      "title": "Las series largas, por tandas",
+      "text": "One Piece sale de 50 en 50, con los últimos episodios primero y ya marcados."
+    },
+    {
+      "kind": "new",
+      "title": "El reproductor de JKAnime",
+      "text": "Aurion lo abre por su cuenta: es rápido y sigue ahí cuando los demás están caídos."
+    },
+    {
+      "kind": "better",
+      "title": "Cada página, en su temporada",
+      "text": "Si la web tiene una página por temporada o por arco, Aurion sabe cuál es y guarda los episodios ahí."
+    }
+  ]
+},
+{
+  "version": "2.9.0",
+  "date": "2026-12-26",
+  "title": "Todo se desliza.",
+  "items": [
+    {
+      "kind": "new",
+      "title": "Arrastra con el ratón",
+      "text": "Pulsa y arrastra cualquier lista, como en un móvil. Al soltar sigue un poco, y la rueda va suave."
+    },
+    {
+      "kind": "new",
+      "title": "El buscador, sin cortes",
+      "text": "Todas las temporadas y películas salen en una sola fila que se desliza, no de ocho en ocho."
+    },
+    {
+      "kind": "new",
+      "title": "Lo que estás viendo, a Aurion",
+      "text": "Si solo queda Filemoon, dale a sus dos plays en VerAnime y pulsa Enviar. Recarga la extensión una vez."
+    },
+    {
+      "kind": "better",
+      "title": "Un reproductor más",
+      "text": "Aurion también abre LuluStream por su cuenta, y da una última oportunidad al que rechaza la descarga."
+    },
+    {
+      "kind": "better",
+      "title": "Los fallos se arreglan solos",
+      "text": "Lo que envías desde la página de un episodio que falló ocupa su sitio y se descarga."
+    }
+  ]
+},
+{
+  "version": "2.8.0",
+  "date": "2026-12-26",
+  "title": "Cada episodio, en su sitio.",
+  "items": [
+    {
+      "kind": "new",
+      "title": "Series enteras bien repartidas",
+      "text": "Si la web junta varias temporadas, Aurion pone cada episodio en la suya y confirmas todo de una vez."
+    },
+    {
+      "kind": "new",
+      "title": "Se comprueba antes de mandar",
+      "text": "En VerAnime, el episodio que no funciona en tu idioma sale tachado. Puedes pedirlo en otro. Recarga la extensión una vez."
+    },
+    {
+      "kind": "new",
+      "title": "Los fallos, a un clic",
+      "text": "Aurion dice qué episodios han fallado y por qué, y te lleva a ellos para arreglarlo."
+    },
+    {
+      "kind": "new",
+      "title": "Cuánto falta",
+      "text": "El tiempo restante sale junto al porcentaje."
+    },
+    {
+      "kind": "better",
+      "title": "Extensión con ilustración",
+      "text": "La barra y la ventana del navegador usan la portada del anime y sus colores."
+    },
+    {
+      "kind": "fixed",
+      "title": "Textos y botones cortados",
+      "text": "Todo cabe en cualquier tamaño de ventana. En la estantería se separan los animes y sus temporadas."
+    }
+  ]
+},
+{
+  "version": "2.7.0",
+  "date": "2026-12-26",
+  "title": "La serie entera, de un clic.",
+  "items": [
+    {
+      "kind": "new",
+      "title": "Todos los episodios en VerAnime",
+      "text": "Entra en una serie, elige idioma, marca episodios y pulsa Descargar. Sin abrir reproductores."
+    },
+    {
+      "kind": "new",
+      "title": "La mejor calidad primero",
+      "text": "En esos episodios, Aurion compara los servidores y baja el de más calidad. Si empatan, el más rápido."
+    }
+  ]
+},
+{
+  "version": "2.6.1",
+  "date": "2026-12-26",
+  "title": "Mega va primero.",
+  "items": [
+    {
+      "kind": "better",
+      "title": "Empieza por el más rápido",
+      "text": "Si la web ofrece Mega, Aurion baja de ahí. Si va lento, cambia a otro reproductor."
+    },
+    {
+      "kind": "better",
+      "title": "Cuando Mega se agota",
+      "text": "Mega limita lo que se baja gratis. Al llegar al tope, Aurion sigue por otro y deja Mega para el final un rato."
+    }
+  ]
+},
+{
+  "version": "2.6.0",
+  "date": "2026-12-25",
+  "title": "Todas las temporadas.",
+  "items": [
+    {
+      "kind": "new",
+      "title": "Series largas por temporadas",
+      "text": "One Piece tiene sus 23 tomos y Naruto los suyos. Cada episodio que mandas va solo a su temporada."
+    },
+    {
+      "kind": "new",
+      "title": "Opening o ending",
+      "text": "Elige qué suena junto al vinilo. Cada temporada de una serie larga pone la canción que sonaba en ella."
+    },
+    {
+      "kind": "new",
+      "title": "Reproductores de reserva",
+      "text": "En JKAnime, TioAnime, MonosChinos y AnimeAV1, si un reproductor falla o va muy lento, Aurion sigue por otro. Recarga la extensión una vez."
+    },
+    {
+      "kind": "fixed",
+      "title": "Temporadas mal numeradas",
+      "text": "Haikyuu, Fate y Lupin ya van en orden, y Pokémon recupera la serie de 2019."
+    }
+  ]
+},
+{
+  "version": "2.5.2",
+  "date": "2026-12-25",
+  "title": "Descargas sin freno.",
+  "items": [
+    {
+      "kind": "better",
+      "title": "Más rápido con varios episodios",
+      "text": "Aurion reparte más trozos a la vez y ya no se entretiene avisando a la ventana por cada uno."
+    },
+    {
+      "kind": "better",
+      "title": "Mp4upload, a tope hasta el final",
+      "text": "Cada episodio usa todas las conexiones que admite el servidor, también en los últimos megas."
+    },
+    {
+      "kind": "fixed",
+      "title": "Enlaces que caducan",
+      "text": "Si un enlace de Mp4upload caduca, Aurion pide otro y sigue donde iba, sin perder lo bajado."
+    }
+  ]
+},
+{
+  "version": "2.5.1",
+  "date": "2026-12-25",
+  "title": "Un solo Aurion.",
+  "items": [
+    {
+      "kind": "fixed",
+      "title": "Sin ventanas repetidas",
+      "text": "Si abres Aurion y ya estaba abierto, sale la ventana que tenías. Antes se abría otra, y esa no recibía los episodios del navegador."
+    }
+  ]
+},
+{
+  "version": "2.5.0",
+  "date": "2026-12-25",
+  "title": "Todo lo que tocas suena.",
+  "items": [
+    {
+      "kind": "new",
+      "title": "Descubrir, como una kalimba",
+      "text": "Cada portada que pasa da su nota: al arrastrar, con la rueda o con las flechas."
+    },
+    {
+      "kind": "new",
+      "title": "Estrenos con sonido",
+      "text": "Cada día arranca su hoja y tiene su nota, de lunes a domingo. Los meses pasan como páginas."
+    },
+    {
+      "kind": "better",
+      "title": "Nada se queda mudo",
+      "text": "Interruptores, barras, burbujas, temporadas, el recorte de YouTube y hasta escribir. Se apaga en Ajustes, Sonido."
+    },
+    {
+      "kind": "fixed",
+      "title": "Saltos en algunos vídeos",
+      "text": "Si una descarga tenía que reintentarse, podían faltar unos segundos por el medio. Ya no se pierde ningún trozo."
+    }
+  ]
+},
+{
+  "version": "2.4.0",
+  "date": "2026-12-25",
+  "title": "Descargas que no se rinden.",
+  "items": [
+    {
+      "kind": "new",
+      "title": "Segunda oportunidad",
+      "text": "Si un enlace caduca o el servidor lo rechaza, Aurion pide otro y sigue. Si se corta internet, espera a que vuelva."
+    },
+    {
+      "kind": "better",
+      "title": "La cola, hasta abajo",
+      "text": "Ocupa todo el alto de la ventana y se ven más episodios a la vez."
+    },
+    {
+      "kind": "better",
+      "title": "Solo episodios y películas",
+      "text": "La extensión descarta anuncios, vídeos vacíos y audio suelto antes de enviarlos."
+    },
+    {
+      "kind": "fixed",
+      "title": "Vídeos incompletos",
+      "text": "Aurion comprueba cada archivo al terminar. Si algo falla, la fila de la cola dice por qué."
+    }
+  ]
+},
+{
+  "version": "2.3.1",
+  "date": "2026-12-25",
+  "title": "La cola, ilustrada.",
+  "items": [
+    {
+      "kind": "new",
+      "title": "Cada episodio, una viñeta",
+      "text": "Las filas de la cola enseñan la ilustración de su serie y se colorean según baja el episodio."
+    },
+    {
+      "kind": "fixed",
+      "title": "Descargas de MixDrop",
+      "text": "Fallaban nada más empezar. Si el servidor rechaza un enlace, Aurion pide otro y sigue."
+    }
+  ]
+},
+{
+  "version": "2.3.0",
+  "date": "2026-12-25",
+  "title": "Varios animes a la vez, y nada se pierde por el camino.",
+  "items": [
+    {
+      "kind": "new",
+      "title": "Una cola con varios animes",
+      "text": "Mezcla las series que quieras. Con un solo «Descargar», cada episodio va a su carpeta."
+    },
+    {
+      "kind": "new",
+      "title": "Sin confirmar",
+      "text": "Las series que dejas para luego se apilan con su portada y siguen ahí al volver a abrir Aurion."
+    },
+    {
+      "kind": "new",
+      "title": "Añadir todo",
+      "text": "Confirma de una vez las series que Aurion reconoce bien. Las dudosas se quedan para que las mires."
+    },
+    {
+      "kind": "better",
+      "title": "Aurion se pone delante",
+      "text": "Solo cuando tiene que preguntarte. Si la serie ya está en la cola, el episodio entra sin sacarte de la web."
+    },
+    {
+      "kind": "better",
+      "title": "Varios episodios, una pregunta",
+      "text": "Los de la misma serie se confirman juntos."
+    }
+  ]
+},
+{
+  "version": "2.2.0",
+  "date": "2026-12-25",
+  "title": "El episodio que llega y tu historial, nuevos de arriba abajo.",
+  "items": [
+    {
+      "kind": "new",
+      "title": "Llega un episodio",
+      "text": "El tomo entra con su portada. Corriges el número o cambias de serie ahí mismo, sin salir."
+    },
+    {
+      "kind": "new",
+      "title": "Historial",
+      "text": "Una tira por serie, con sus colores y sus episodios en grande. Busca, abre la carpeta o quita, con unos segundos para deshacer."
+    },
+    {
+      "kind": "better",
+      "title": "Varios a la vez",
+      "text": "Si mandas otro episodio mientras Aurion te pregunta, espera su turno."
+    },
+    {
+      "kind": "fixed",
+      "title": "La temporada que eliges",
+      "text": "Si cambias a la primera, ya no se guarda en la carpeta de la segunda."
+    },
+    {
+      "kind": "fixed",
+      "title": "Series que no aparecían",
+      "text": "Cuando AniList no contesta, Aurion te lo dice en vez de dar el nombre por desconocido."
+    }
+  ]
+},
+{
   "version": "2.1.2",
   "date": "2026-12-25",
   "title": "La extensión abre Aurion por ti.",

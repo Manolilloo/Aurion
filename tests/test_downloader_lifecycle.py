@@ -17,7 +17,7 @@ class DownloaderLifecycleTests(unittest.TestCase):
             raise OSError("simulated destination failure")
 
         downloader.resolve_destination_folder = raise_setup_error
-        downloader._orchestrate_downloads({}, [])
+        downloader._orchestrate_downloads({}, [{"id": "task_1"}])
 
         self.assertFalse(downloader.is_downloading)
         self.assertEqual(downloader.cancelled_tasks, set())

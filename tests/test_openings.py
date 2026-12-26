@@ -31,9 +31,22 @@ class FakeAudio(io.BytesIO):
 
 
 class OpeningsTests(unittest.TestCase):
-    def test_keeps_only_openings_in_order(self):
-        found = parse_openings(reply(theme(sequence=2, title="Dos"), theme("ED"), theme(sequence=None, title="Uno")))
-        self.assertEqual([(o["number"], o["title"]) for o in found], [(1, "Uno"), (2, "Dos")])
+    def test_openings_in_order_and_then_the_endings(self):
+        found = parse_openings(reply(
+            theme(sequence=2, title="Dos"), theme("ED", title="Fin"), theme("IN", title="Dentro"), theme(sequence=None, title="Uno"),
+            theme("ED", title="Repetido"), theme(None, title="Nada"),
+        ))
+        self.assertEqual([(o["kind"], o["number"], o["title"]) for o in found], [("OP", 1, "Uno"), ("OP", 2, "Dos"), ("ED", 1, "Fin")])
+
+    def test_says_in_which_episodes_each_one_sounds(self):
+        def spans(*texts):
+            one = theme()
+            one["animethemeentries"] = [{**one["animethemeentries"][0], "episodes": text} for text in texts]
+            return parse_openings(reply(one))[0]["episodes"]
+        self.assertEqual(spans("1-47", "1000"), [[1, 47], [1000, 1000]])
+        self.assertEqual(spans("935-999, 1001-1004"), [[935, 999], [1001, 1004]])
+        self.assertEqual(spans("1156-"), [[1156, None]])
+        self.assertEqual(spans(None), [])
 
     def test_never_invents_the_artist(self):
         self.assertEqual(parse_openings(reply(theme(artists=())))[0]["artist"], "")

@@ -36,6 +36,8 @@ window.AnimeDiscover = (function () {
   let size = { width: 0, height: 0, slim: 90, open: 500, anchor: 400 };
   let pos = 0;
   let target = 0;
+  let passed = 0;       // la última viñeta que cruzó el centro
+  const announced = new Set(); // las que ya han sonado antes de llegar
   let speed = 0;
   let introAt = 0;             // comienzo de la entrada de las viñetas
   let growAt = 0;
@@ -44,7 +46,6 @@ window.AnimeDiscover = (function () {
   let drag = null;
   let wheel = 0;
   let shown = null;            // anime que se está contando abajo
-  let isConfirming = false;
   let request = 0;
   let opener = null;
   let undoTimer = 0;
@@ -65,6 +66,7 @@ window.AnimeDiscover = (function () {
     page.classList.remove('is-leaving');
     page.hidden = false;
     host.setPage(true);
+    window.playSynth?.('chord');
     measure();
     await load();
     if (isOpen()) $('ad-stage').focus({ preventScroll: true });
@@ -127,7 +129,7 @@ window.AnimeDiscover = (function () {
 
   function show(items) {
     list = items.slice();
-    pos = target = isLoop() ? 0 : Math.floor(list.length / 2);
+    pos = target = passed = isLoop() ? 0 : Math.floor(list.length / 2);
     speed = 0;
     panels.forEach(panel => { panel.slot = null; });
     introAt = growAt = Motion.isReduced() ? -1e6 : performance.now();
@@ -144,6 +146,7 @@ window.AnimeDiscover = (function () {
     clearTimeout(undoTimer);
     $('ad-undo').hidden = true;
     host.setPage(false);
+    if (!isInstant) window.playSynth?.('origami');
     const finish = () => { page.hidden = true; page.classList.remove('is-leaving'); };
     if (isInstant || Motion.isReduced()) finish();
     else {
@@ -269,8 +272,9 @@ window.AnimeDiscover = (function () {
       speed += ((target - pos) * STIFFNESS - speed * DAMPING) * step;
       pos += speed * step;
     }
+    hear();
     const isSettled = !drag && Math.abs(target - pos) < 0.0008 && Math.abs(speed) < 0.01;
-    if (isSettled) { pos = target; speed = 0; }
+    if (isSettled) { pos = target; speed = 0; announced.clear(); }
     draw(now);
     const isReadable = !drag && Math.abs(speed) < CALM && Math.abs(target - pos) < 0.5 && now - introAt > 380;
     $('an-discover').classList.toggle('is-moving', !isReadable);
@@ -278,8 +282,19 @@ window.AnimeDiscover = (function () {
     if (!isSettled || now - growAt < 640 || now - introAt < 1500) frame = requestAnimationFrame(tick);
   }
 
+  /** Cada viñeta que pasa por el centro da su nota, como un dedo por las láminas de una kalimba. */
+  function hear() {
+    const now = Math.round(pos);
+    if (now === passed || list[0]?.isBlank) return;
+    passed = now;
+    if (!announced.delete(now)) window.playTick?.(now);
+  }
+
   function goTo(slot) {
-    target = isLoop() ? slot : clamp(slot, 0, list.length - 1);
+    const next = isLoop() ? slot : clamp(slot, 0, list.length - 1);
+    // La de destino suena ya, sin esperar a que la tira llegue
+    if (next !== target && next !== passed && window.playTick?.(next)) announced.add(next);
+    target = next;
     wake();
   }
 
@@ -316,7 +331,6 @@ window.AnimeDiscover = (function () {
   function tell(item) {
     if (!item || item.isBlank || item === shown) return;
     shown = item;
-    isConfirming = false;
     setTitle(item.title);
     const { score } = Library.parseMeta(item.meta);
     const facts = [
@@ -350,31 +364,20 @@ window.AnimeDiscover = (function () {
   function button(label, className, onClick) {
     const node = make('button', `ad-btn ${className}`, label);
     node.type = 'button';
-    node.addEventListener('click', event => { window.playSynth?.('click'); onClick(event.detail === 0); });
+    node.addEventListener('click', event => onClick(event.detail === 0));
     return node;
   }
 
   function renderActions() {
-    const pending = host.pending();
-    $('ad-actions').replaceChildren(...(isConfirming ? [
-      make('p', '', `Se quitará${pending === 1 ? ' 1 episodio pendiente' : `n ${pending} episodios pendientes`} de la cola.`),
-      button('Cambiar de serie', 'is-main', pick),
-      button('Cancelar', '', () => { isConfirming = false; renderActions(); })
-    ] : [
+    $('ad-actions').replaceChildren(
       button('Abrir su tomo', 'is-main', pick),
       ...(view === 'for_you' ? [button('No me interesa', '', dismiss)] : [])
-    ]));
+    );
   }
 
   function pick(viaKeyboard) {
     const item = shown;
     if (!item) return;
-    if (host.pending() && !isConfirming && !host.isCurrent(item)) {
-      isConfirming = true;
-      renderActions();
-      if (viaKeyboard) $('ad-actions').querySelector('button')?.focus();
-      return;
-    }
     const box = panels[mod(target, panels.length)].node.getBoundingClientRect();
     const width = Math.min(box.width, box.height * 0.707);
     const rect = new DOMRect(box.left + (box.width - width) / 2, box.top, width, width / 0.707);
@@ -387,6 +390,7 @@ window.AnimeDiscover = (function () {
     const item = shown;
     const index = list.indexOf(item);
     if (index < 0) return;
+    window.playSynth?.('drop');
     window.pyCall('hide_suggestion', item.id, true);
     const old = panels[mod(target, panels.length)].node;
     if (!Motion.isReduced()) {
@@ -417,7 +421,7 @@ window.AnimeDiscover = (function () {
   function rebase(items, index) {
     if (!items.length) { choose(view); return; }
     list = items.slice();
-    pos = target = index;
+    pos = target = passed = index;
     speed = 0;
     shown = null;
     panels.forEach(panel => { panel.slot = null; });
@@ -448,8 +452,8 @@ window.AnimeDiscover = (function () {
       if (event.type === 'pointercancel') { goTo(Math.round(pos)); return; }
       const slot = slotAt(event.clientX, event.clientY);
       if (slot === null) goTo(target);
-      else if (slot === target && Math.abs(pos - target) < 0.2) { window.playSynth?.('click'); pick(false); }
-      else { window.playSynth?.('click'); goTo(slot); }
+      else if (slot === target && Math.abs(pos - target) < 0.2) pick(false);
+      else goTo(slot);
     };
     stage.addEventListener('pointerup', release);
     stage.addEventListener('pointercancel', release);
@@ -487,11 +491,11 @@ window.AnimeDiscover = (function () {
     $('an-discover').addEventListener('keydown', onKey);
     bindStage($('ad-stage'));
     $('ad-views').querySelectorAll('button').forEach(node => node.addEventListener('click', () => {
-      window.playSynth?.('click');
+      window.playSynth?.('sweep');
       if (data) choose(node.dataset.view);
     }));
-    $('ad-close').addEventListener('click', event => { window.playSynth?.('click'); close({ restoreFocus: event.detail === 0 }); });
-    $('ad-calendar').addEventListener('click', event => { window.playSynth?.('click'); close({ isInstant: true }); host.openCalendar(event.detail === 0); });
+    $('ad-close').addEventListener('click', event => close({ restoreFocus: event.detail === 0 }));
+    $('ad-calendar').addEventListener('click', event => { close({ isInstant: true }); host.openCalendar(event.detail === 0); });
     new ResizeObserver(() => { if (isOpen()) measure(); }).observe($('ad-stage'));
   }
 

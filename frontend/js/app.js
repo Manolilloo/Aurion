@@ -22,16 +22,17 @@ function safeAurionBackground(value) {
 }
 
 // `search` abre la búsqueda del sitio con el título en {q}; `drop` son los signos que ese sitio no admite
-// `note` va bajo el nombre, `about` lo explica al señalar el sitio y `tone` tiñe su burbuja
+// `note` va bajo el nombre, `about` lo explica al señalar el sitio y `tone` tiñe su lengüeta. Primero los que mejor descargan
 const portalData = {
   anime: [
     { id: 'VA', title: 'VerAnime', url: 'https://veranime.ninja/', search: 'https://veranime.ninja/?s={q}', note: 'Latino y castellano', about: 'Audio latino y castellano', tone: '#d8432f', icon: 'assets/icons/veranime.png' },
-    { id: 'JK', title: 'JKAnime', url: 'https://jkanime.net/', search: 'https://jkanime.net/buscar?q={q}', drop: '/', note: 'Subtitulado', about: 'Subtitulado en español', tone: '#3f8be0', icon: 'assets/icons/jkanime.png' },
     { id: 'TIO', title: 'TioAnime', url: 'https://tioanime.com/', search: 'https://tioanime.com/directorio?q={q}', drop: '/;?', note: 'Subtitulado', about: 'Subtitulado en español', tone: '#e8b21a', icon: 'assets/icons/tioanime.png' },
-    { id: 'MC', title: 'Monoschinos', url: 'https://monoschinos.st/', search: 'https://monoschinos.st/buscar?q={q}', note: 'Subtitulado', about: 'Subtitulado en español', tone: '#e3342f', icon: 'assets/icons/monoschinos.png' },
-    { id: 'FLV', title: 'AnimeFLV', url: 'https://www3.animeflv.net/', search: 'https://www3.animeflv.net/browse?q={q}', note: 'Subtitulado', about: 'Subtitulado en español', tone: '#f08a24', icon: 'assets/icons/animeflv.png' },
-    { id: 'CR', title: 'Crunchyroll', url: 'https://www.crunchyroll.com/es-es/', search: 'https://www.crunchyroll.com/es-es/search?q={q}', note: 'Oficial', about: 'Oficial, solo para ver', tone: '#ff6a13', icon: 'assets/icons/crunchyroll.png' },
-    { id: 'JW', title: 'JustWatch', url: 'https://www.justwatch.com/es', search: 'https://www.justwatch.com/es/buscar?q={q}', note: 'Oficiales', about: 'Dice qué plataformas oficiales la tienen', tone: '#d9b13b', icon: 'assets/icons/justwatch.png' }
+    { id: 'JK', title: 'JKAnime', url: 'https://jkanime.net/', search: 'https://jkanime.net/buscar?q={q}', drop: '/', note: 'Subtitulado', about: 'Subtitulado en español', tone: '#3f8be0', icon: 'assets/icons/jkanime.png' },
+    { id: 'AV1', title: 'AnimeAV1', url: 'https://animeav1.com/', search: 'https://animeav1.com/catalogo?search={q}', note: 'Sub y doblado', about: 'Subtitulado y, a veces, doblado', tone: '#1fa98a', mark: 'AV1' },
+    { id: 'FLV', title: 'AnimeFLV', url: 'https://animeflv.or.at/', search: 'https://animeflv.or.at/?s={q}', note: 'Solo estrenos', about: 'Estrenos y series recientes, subtitulados y a veces doblados', tone: '#f08a24', icon: 'assets/icons/animeflv.png' },
+    { id: 'MC', title: 'Monoschinos', url: 'https://monoschinos.st/', search: 'https://monoschinos.st/buscar?q={q}', note: 'Con anuncios', about: 'Subtitulado. La página abre anuncios al pulsar', tone: '#e3342f', icon: 'assets/icons/monoschinos.png' },
+    { id: 'CR', title: 'Crunchyroll', url: 'https://www.crunchyroll.com/es-es/', search: 'https://www.crunchyroll.com/es-es/search?q={q}', note: 'Oficial', about: 'Oficial, solo para ver', tone: '#ff6a13', icon: 'assets/icons/crunchyroll.png', isWatchOnly: true },
+    { id: 'JW', title: 'JustWatch', url: 'https://www.justwatch.com/es', search: 'https://www.justwatch.com/es/buscar?q={q}', note: 'Dónde verla', about: 'Dice qué plataformas oficiales la tienen', tone: '#d9b13b', icon: 'assets/icons/justwatch.png', isWatchOnly: true }
   ]
 };
 
@@ -103,40 +104,6 @@ function openPortalUrl(url) {
   } else {
     window.open(url, '_blank');
   }
-}
-
-// 1. RENDERIZADO DE LOS LOGOS DE SITIOS
-function renderSitesDock(mode) {
-  const container = document.getElementById('sites-items-box');
-  if (!container) return;
-  container.innerHTML = '';
-
-  const portals = portalData[mode] || portalData['anime'];
-  portals.forEach(p => {
-    const btn = document.createElement('div');
-    btn.className = 'site-bubble';
-    btn.title = p.title;
-
-    if (p.icon) {
-      const img = document.createElement('img');
-      img.src = p.icon;
-      img.alt = p.id;
-      img.className = 'site-bubble-img';
-      img.onerror = () => {
-        img.remove();
-        btn.innerText = p.id;
-      };
-      btn.appendChild(img);
-    } else {
-      btn.innerText = p.id;
-    }
-
-    btn.addEventListener('click', () => {
-      if (typeof playSynth === 'function') playSynth('click');
-      openPortalUrl(p.url);
-    });
-    container.appendChild(btn);
-  });
 }
 
 // 2. TELEMETRÍA DE ALMACENAMIENTO EN DISCO
@@ -470,7 +437,7 @@ function renderQueueCard(task) {
       const activeSeasonNum = parseInt(document.getElementById('cfg-season')?.value, 10) || modeStates[currentMode].season || 1;
 
       pyCall('start_downloads', {
-        tasks: [task],
+        tasks: window.AnimeQueue.forDownload([task]),
         config: {
           ...modeStates[currentMode],
           active_mode: currentMode,
@@ -490,7 +457,7 @@ function renderQueueCard(task) {
   }
 
   card.querySelector('.pipeline-card-btn-del').addEventListener('click', () => {
-    if (typeof playSynth === 'function') playSynth('click');
+    if (typeof playSynth === 'function') playSynth('drop');
     pyCall('cancel_download_task', task.id);
 
     const currentQueue = modeStates[currentMode].queue;
@@ -613,7 +580,6 @@ function setAppMode(mode, save = true) {
     if (dInput) dInput.value = modeStates[mode].dir || '';
   }
 
-  renderSitesDock('anime');
   notifyAnimeView('all');
   window.SettingsView?.follow();
   if (save) pyCall('toggle_mode', mode);
@@ -698,7 +664,6 @@ function updatePoster(imgUrl, title, meta) {
   modeStates[currentMode].bg = bgVal;
   notifyAnimeView('series');
 
-  if (typeof playSynth === 'function') playSynth('click');
   saveCurrentState();
 }
 
@@ -735,17 +700,14 @@ window.onLinkReceived = function(data) {
 // INICIALIZACIÓN Y EVENTOS DOM
 // ========================================================
 document.addEventListener('DOMContentLoaded', () => {
-  document.querySelectorAll('.sites-dock, .matrix-switch, .window-controls-box, #win-settings').forEach(el => {
+  document.querySelectorAll('.matrix-switch, .window-controls-box, #win-settings').forEach(el => {
     el.addEventListener('mousedown', (e) => e.stopPropagation());
   });
-
-  renderSitesDock('anime');
 
   // Actualizador dinámico del conmutador superior según visibilidad y orden modular
   window.updateMatrixSwitchUI = function(order, visibility) {
     const btnSwitch = document.getElementById('btn-switch-mode');
     const thumb = btnSwitch?.querySelector('.matrix-thumb');
-    const hotkeyPill = document.querySelector('.matrix-switch-cluster .hotkey-pill');
     if (!btnSwitch) return;
 
     const labels = {
@@ -754,11 +716,6 @@ document.addEventListener('DOMContentLoaded', () => {
     };
 
     const activeOrder = order.filter(key => visibility[key] !== false);
-
-    // Si solo hay 1 sección activa, ocultamos el pill de TAB
-    if (hotkeyPill) {
-      hotkeyPill.style.display = activeOrder.length > 1 ? 'inline-block' : 'none';
-    }
 
     // Reconstruir los botones de opciones manteniendo el thumb
     btnSwitch.innerHTML = '<div class="matrix-thumb"></div>';
@@ -865,7 +822,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const btnClear = document.getElementById('btn-clear');
   if (btnClear) {
     btnClear.addEventListener('click', () => {
-      if (typeof playSynth === 'function') playSynth('click');
+      if (typeof playSynth === 'function') playSynth('drop');
       modeStates[currentMode].queue.length = 0;
       const container = document.getElementById('queue-list');
       if (container) {
@@ -908,7 +865,7 @@ document.addEventListener('DOMContentLoaded', () => {
   };
 
   btnCancelMaster?.addEventListener('click', () => {
-    if (typeof playSynth === 'function') playSynth('origami');
+    if (typeof playSynth === 'function') playSynth('drop');
     const currentQueue = modeStates[currentMode].queue || [];
 
     currentQueue.forEach(t => {
@@ -931,7 +888,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const originalText = 'INICIAR EXTRACCIÓN';
 
       if (currentQueue.length === 0) {
-        if (typeof playSynth === 'function') playSynth('click');
+        if (typeof playSynth === 'function') playSynth('drop');
         btnMaster.classList.add('is-empty');
         magTxt.innerText = 'COLA VACÍA';
         setTimeout(() => {
@@ -953,7 +910,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const currentManualDir = (document.getElementById('cfg-dir')?.value || modeStates[currentMode].dir || '').trim();
 
       if (!currentManualDir) {
-        if (typeof playSynth === 'function') playSynth('click');
+        if (typeof playSynth === 'function') playSynth('drop');
         const dirInput = document.getElementById('cfg-dir');
         btnMaster.classList.add('is-empty');
         magTxt.innerText = 'SELECCIONA RUTA';
@@ -994,7 +951,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const activeSeasonNum = parseInt(document.getElementById('cfg-season')?.value, 10) || modeStates[currentMode].season || 1;
 
       pyCall('start_downloads', {
-        tasks: pendingTasks,
+        tasks: window.AnimeQueue.forDownload(pendingTasks),
         config: {
           ...modeStates[currentMode],
           active_mode: currentMode,
@@ -1132,42 +1089,17 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   if (topNav) {
-    const NOT_HANDLE = '.sites-dock, .matrix-switch, .window-controls-box, .nav-right-cluster';
+    const NOT_HANDLE = '.matrix-switch, .window-controls-box, .nav-right-cluster';
+    // En Anime la barra deja pasar el ratón al buscador, que va debajo: el resto cae en el fondo
+    const isHandle = (e) => (topNav.contains(e.target)
+      ? !e.target.closest(NOT_HANDLE)
+      : e.clientY < topNav.offsetHeight && e.target.matches('html, body, .an, .an-bar, .an-doors, .an-scenery, .ambient-layer'));
     // Python mueve la ventana y la encaja si se suelta en un borde de la pantalla
-    topNav.addEventListener('pointerdown', (e) => {
-      if (e.button === 0 && !e.target.closest(NOT_HANDLE)) pyCall('move_window');
+    document.addEventListener('pointerdown', (e) => {
+      if (e.button === 0 && isHandle(e)) pyCall('move_window');
     });
-    topNav.addEventListener('dblclick', (e) => {
-      if (e.target.closest(NOT_HANDLE)) return;
-      btnMax?.click();
-    });
-  }
-
-  // Inicialización del puente con la extensión del navegador
-  if (typeof window.ExtensionBridgeModule?.init === 'function') {
-    window.ExtensionBridgeModule.init();
-  }
-
-  const sitesDock = document.getElementById('sites-dock');
-  const sitesTrigger = document.querySelector('.sites-trigger');
-
-  if (sitesDock && sitesTrigger) {
-    sitesTrigger.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const isOpen = sitesDock.classList.toggle('is-open');
-      sitesTrigger.textContent = isOpen ? 'SITIOS ▼' : 'SITIOS ▶';
-    });
-
-    document.addEventListener('click', (e) => {
-      if (!sitesDock.contains(e.target) && sitesDock.classList.contains('is-open')) {
-        sitesDock.classList.remove('is-open');
-        sitesTrigger.textContent = 'SITIOS ▶';
-      }
-    });
-
-    document.getElementById('btn-switch-mode')?.addEventListener('click', () => {
-      sitesDock.classList.remove('is-open');
-      sitesTrigger.textContent = 'SITIOS ▶';
+    document.addEventListener('dblclick', (e) => {
+      if (isHandle(e)) btnMax?.click();
     });
   }
 
@@ -1185,8 +1117,7 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   window.addEventListener('keydown', (e) => {
-    const isModalOpen = document.getElementById('match-modal-backdrop')?.classList.contains('active');
-    if (isModalOpen) return;
+    if (window.ArrivalView.isOpen()) return;
 
     // Con los ajustes abiertos, el teclado es suyo
     if (window.SettingsView.isOpen()) {
@@ -1232,13 +1163,14 @@ document.addEventListener('DOMContentLoaded', () => {
     }
   });
 
-window.updateDownloadProgress = function(taskId, progress, speed, status) {
+window.updateDownloadProgress = function(taskId, progress, speed, status, reason = '') {
   ['anime'].forEach(m => {
     const t = modeStates[m].queue.find(x => x.id === taskId);
     if (t) {
       t.progress = progress;
       t.speed = speed;
       t.status = progress >= 100 ? 'Completado' : status;
+      t.reason = reason;
     }
   });
 
@@ -1256,13 +1188,13 @@ window.updateDownloadProgress = function(taskId, progress, speed, status) {
     const retryBtn = document.getElementById(`btn-retry-${taskId}`);
 
     if (isError) {
+      if (!card.classList.contains('is-error')) window.playSynth?.('fail');
       card.classList.add('is-error');
       card.classList.remove('completed');
       if (retryBtn) {
         retryBtn.style.display = 'inline-flex';
         retryBtn.classList.remove('spinning');
       }
-      if (typeof playSynth === 'function') playSynth('click');
     } else if (status === 'Completado' || progress >= 100) {
       card.classList.add('completed');
       card.classList.remove('is-error');
@@ -1313,6 +1245,23 @@ window.updateTaskMetadata = function(taskId, bytes, resolution, isFinal = false)
   });
 
   updateTotalQueueSize();
+};
+
+// El reproductor del que baja ahora un episodio y los que ya han fallado.
+window.updateTaskSource = function(taskId, name, tried) {
+  const task = modeStates.anime.queue.find(x => x.id === taskId);
+  if (!task) return;
+  task.source = name;
+  task.tried = tried;
+  notifyAnimeView('progress', taskId);
+};
+
+/** El orden en que se probarán los reproductores, una vez comparadas sus calidades. */
+window.updateTaskSources = function(taskId, names) {
+  const task = modeStates.anime.queue.find(x => x.id === taskId);
+  if (!task) return;
+  task.sources = names;
+  notifyAnimeView('progress', taskId);
 };
 
 window.updateRealSizeOnly = function(taskId, totalBytes) {
@@ -1400,6 +1349,7 @@ window.updateRealSizeOnly = function(taskId, totalBytes) {
   window.onBatchFinished = function () {
     if (typeof origBatchFinished === 'function') origBatchFinished();
     notifyAnimeView('library');
+    if (window.AnimeView?.finishBatch?.()) return;
     window.showAurionToast(
       '¡Descarga completada y guardada en tu biblioteca!',
       '🎉',

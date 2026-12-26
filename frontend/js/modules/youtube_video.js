@@ -267,6 +267,8 @@ window.YouTubeVideo = (function () {
     let at = f <= 0 ? 0 : f >= 1 ? 1 : Math.min(1, Math.round(f * total / step) * step / total);
     at = end ? Math.max(Math.min(1, entry.clip[0] + least), at) : Math.min(Math.max(0, entry.clip[1] - least), at);
     if (entry.clip[end] === at) return;
+    const mark = Math.round(at * 28);
+    if (mark !== Math.round(entry.clip[end] * 28)) window.playTick?.(mark);
     entry.clip[end] = at;
     Line.set({ a: entry.clip[0], b: entry.clip[1] });
     peek(end ? Math.min(.9999, at) : at);

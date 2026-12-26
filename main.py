@@ -15,6 +15,14 @@ if __name__ == '__main__' and sys.argv[1:2] and sys.argv[1].startswith('chrome-e
     from core import browser_launch
     sys.exit(browser_launch.main() if browser_launch.is_browser_call(sys.argv[1:]) else 1)
 
+from core.paths import get_app_data_dir
+from core.single_instance import SingleInstance
+
+# Si ya hay un Aurion abierto, sale el que había. El que releva a una actualización se abre siempre
+instance = SingleInstance(get_app_data_dir())
+if __name__ == '__main__' and not instance.claim() and '--updated' not in sys.argv[1:2]:
+    sys.exit(0)
+
 # Sincronización nativa a los Hz del monitor (165 Hz) sin saturar la CPU
 os.environ['WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS'] = (
     '--enable-gpu-rasterization '
@@ -33,9 +41,8 @@ import ctypes
 import webview
 from core.bridge import AurionBridge
 from core.browser_launch import FROM_BROWSER, register_installed
-from core.paths import get_app_data_dir
 from core.web_cache import always_check_files, drop_old_pages
-from core.window_frame import restore_size
+from core.window_frame import bring_to_front, restore_size
 
 def get_base_dir():
     if getattr(sys, 'frozen', False):
@@ -91,6 +98,7 @@ def set_window_icon():
 def on_loaded(window, bridge, helper_pid):
     import threading
     threading.Timer(0.3, set_window_icon).start()
+    instance.on_ask(lambda: bring_to_front(window))
     bridge.updater.start(helper_pid)
     register_installed(get_app_data_dir())
 
@@ -125,6 +133,7 @@ def main():
     )
     bridge.set_window(window)
     bridge._came_from_browser = FROM_BROWSER in sys.argv[1:2]
+    window.events.closed += instance.stop_answering
     if 'x' in place:
         window.events.before_show += lambda: restore_size(window, place['width'], place['height'])
 
@@ -143,6 +152,7 @@ def main():
         bridge.stop_internal_server()
     except Exception:
         pass
+    instance.release()  # con la ventana cerrada y el puerto libre ya se puede abrir otro
 
     # Limpieza final una vez que la ventana se ha destruido
     try:

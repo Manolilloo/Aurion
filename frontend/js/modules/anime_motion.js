@@ -111,12 +111,15 @@ window.AnimeMotion = (function () {
     const from = scene.getBoundingClientRect();
     const width = tome.offsetWidth;
     const height = tome.offsetHeight;
+    // Con las lengüetas a su derecha, el tomo no está en el centro de la ventana
     const home = tome.parentElement.getBoundingClientRect();
+    const left = home.left + tome.offsetLeft;
+    const top = home.top + tome.offsetTop;
     const scale = from.width / (width / 2);
     return {
       scale,
-      x: from.left + from.width - (home.left + home.width / 2),
-      y: from.top + from.height / 2 - (home.top + home.height / 2),
+      x: from.left + from.width - (left + width / 2),
+      y: from.top + from.height / 2 - (top + height / 2),
       rotationY: BOX_TURN
     };
   }
@@ -133,36 +136,73 @@ window.AnimeMotion = (function () {
     tomeTimeline = null;
   }
 
-  /** El tomo viaja al centro, se abre de par en par y las burbujas suben de sus páginas. */
-  function openTome({ scene, tome, cover, front, back, extras, bubbles, isInstant }) {
+  const allOf = ({ tome, cover, back, extras, shots, pages, tabs }) => [tome, cover, back, ...extras, ...shots, ...pages, ...tabs];
+
+  /** Las escenas del tomo abierto siguen un poco al puntero. */
+  function followTome(event) {
+    if (tomeTimeline || event.pointerType === 'touch' || isReduced()) return;
+    window.TomeScenes.follow(event.clientX / innerWidth - 0.5, event.clientY / innerHeight - 0.5);
+  }
+
+  /** El tomo viaja a su sitio, pasan las hojas, las viñetas caen en su página y las lengüetas salen disparadas del canto. */
+  function openTome(parts) {
+    const { scene, tome, cover, front, back, extras, shots, pages, tabs, isInstant } = parts;
     stopTome();
-    if (hasGsap()) window.gsap.set([tome, cover, back, ...extras, ...bubbles], { clearProps: 'all' });
+    if (hasGsap()) window.gsap.set(allOf(parts), { clearProps: 'all' });
+    tome.closest('.an-spread').onpointermove = followTome;
     if (isInstant || isReduced()) return;
     fitFront(scene, tome, front);
     const gsap = window.gsap;
+    const isWide = cover.offsetWidth > 0;
+    const [fixed, big] = [shots.slice(0, 3), shots.slice(3)];
     const tl = gsap.timeline({ onComplete: () => { tomeTimeline = null; } });
     tomeTimeline = tl;
     scene.style.visibility = 'hidden';
-    tl.fromTo(tome, closedPose(scene, tome), { x: 0, y: 0, scale: 1, rotationY: 0, duration: 0.78, ease: 'power3.inOut', clearProps: 'transform' }, 0)
-      .fromTo(back, { opacity: 0 }, { opacity: 1, duration: 0.5, ease: 'none', clearProps: 'opacity' }, 0)
-      .fromTo(cover, { rotationY: 0 }, { rotationY: 180, duration: 0.86, ease: 'power2.inOut', clearProps: 'transform' }, 0.2)
-      .fromTo(bubbles, { opacity: 0, y: 90, scale: 0.2 }, { opacity: 1, y: 0, scale: 1, duration: 0.7, ease: 'back.out(1.6)', stagger: { each: 0.055, from: 'random' }, clearProps: 'opacity,transform' }, 0.72)
-      .fromTo(extras, { opacity: 0 }, { opacity: 1, duration: 0.25, ease: 'none', clearProps: 'opacity' }, 0.92);
+    tl.fromTo(tome, closedPose(scene, tome), { x: 0, y: 0, scale: 1, rotationY: 0, duration: 0.74, ease: 'power3.inOut', clearProps: 'transform' }, 0)
+      .fromTo(back, { opacity: 0 }, { opacity: 1, duration: 0.45, ease: 'none', clearProps: 'opacity' }, 0)
+      .fromTo(cover, { rotationY: 0 }, { rotationY: 180, duration: 0.72, ease: 'power2.inOut', clearProps: 'transform' }, 0.16);
+    if (isWide) {
+      pages.forEach((page, index) => {
+        tl.set(page, { display: 'block', rotationY: 0, z: 2 - index }, 0.16)
+          .to(page, { rotationY: 180, duration: 0.6, ease: 'power2.inOut' }, 0.34 + index * 0.1)
+          .set(page, { clearProps: 'all' }, 1.05);
+      });
+    }
+    tl.fromTo(fixed, { opacity: 0, scale: 1.14 }, { opacity: 1, scale: 1, duration: 0.42, ease: 'expo.out', stagger: 0.075, clearProps: 'opacity,transform' }, 0.62)
+      .fromTo(big, { opacity: 0, scale: 1.14 }, { opacity: 1, scale: 1, duration: 0.42, ease: 'expo.out', clearProps: 'opacity,transform' }, 1.05)
+      .fromTo(tabs, { opacity: 0 }, { opacity: 1, duration: 0.01, stagger: 0.045, clearProps: 'opacity' }, 0.86)
+      .fromTo(tabs, { xPercent: -100 }, { xPercent: 0, duration: 0.62, ease: 'back.out(1.25)', stagger: 0.045, clearProps: 'transform' }, 0.86)
+      .fromTo(tabs.map(tab => tab.firstElementChild), { scale: 0, rotation: -50 }, { scale: 1, rotation: 0, duration: 0.5, ease: 'back.out(2.2)', stagger: 0.045, clearProps: 'transform' }, 1.02)
+      .fromTo(extras, { opacity: 0 }, { opacity: 1, duration: 0.25, ease: 'none', clearProps: 'opacity' }, 1.08);
   }
 
-  function closeTome({ scene, tome, cover, front, back, extras, bubbles, isInstant, onDone }) {
+  function closeTome(parts) {
+    const { scene, tome, cover, front, back, extras, shots, tabs, isInstant, onDone } = parts;
     stopTome();
     const finish = () => { stopTome(); scene.style.visibility = ''; onDone(); };
     if (isInstant || isReduced() || !scene.offsetWidth) { finish(); return; }
     fitFront(scene, tome, front);
+    window.gsap.set(tabs, { transition: 'none' });
+    window.gsap.set(allOf(parts).filter(node => node.classList.contains('an-flip')), { clearProps: 'all' });
     const tl = window.gsap.timeline({ onComplete: finish });
     tomeTimeline = tl;
     scene.style.visibility = 'hidden';
     if (!window.gsap.getProperty(cover, 'rotationY')) window.gsap.set(cover, { rotationY: 180 });
-    tl.to([...bubbles, ...extras], { opacity: 0, duration: 0.14, ease: 'none' }, 0)
-      .to(cover, { rotationY: 0, duration: 0.46, ease: 'power2.inOut' }, 0.02)
-      .to(tome, { ...closedPose(scene, tome), duration: 0.52, ease: 'power3.inOut' }, 0.06)
-      .to(back, { opacity: 0, duration: 0.4, ease: 'none' }, 0.14);
+    tl.to(tabs, { xPercent: -100, duration: 0.2, ease: 'power2.in', stagger: { each: 0.012, from: 'end' } }, 0)
+      .to(tabs, { opacity: 0, duration: 0.01 }, 0.27)
+      .to(extras, { opacity: 0, duration: 0.12, ease: 'none' }, 0)
+      .to(shots, { opacity: 1, duration: 0.1 }, 0)
+      .to(cover, { rotationY: 0, duration: 0.46, ease: 'power2.inOut' }, 0.16)
+      .to(tome, { ...closedPose(scene, tome), duration: 0.52, ease: 'power3.inOut' }, 0.2)
+      .to(back, { opacity: 0, duration: 0.4, ease: 'none' }, 0.28);
+  }
+
+  /** Al elegir un sitio, su lengüeta sale de un tirón y la viñeta grande da un golpe. */
+  function pullTab(tab, shot) {
+    if (isReduced()) return;
+    const quick = { duration: 260, easing: 'cubic-bezier(.23, 1, .32, 1)' };
+    tab.animate([{ transform: 'translate3d(4px, 0, 0)' }, { transform: 'translate3d(46px, 0, 0)', offset: 0.45 }, { transform: 'translate3d(26px, 0, 0)' }], { ...quick, duration: 420 });
+    shot.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.035) rotate(-.5deg)', offset: 0.3 }, { transform: 'scale(1)' }], quick);
   }
 
   /** Los resultados se abren en abanico desde la izquierda, con separaciones decrecientes. */
@@ -272,7 +312,7 @@ window.AnimeMotion = (function () {
     const lines = piece('an-drop-lines');
     const veil = piece('an-drop-veil');
     const ghosts = [1, 2].map(n => piece(`an-drop-ghost is-${n}`, `${song.title}\u2002`.repeat(Math.ceil(60 / (song.title.length + 1)) + 1)));
-    const tag = piece('an-drop-tag', `Opening ${song.number}`);
+    const tag = piece('an-drop-tag', `${song.kind === 'ED' ? 'Ending' : 'Opening'} ${song.number}`);
     const title = splitTitle(song.title);
     const artist = piece('an-drop-artist', song.artist);
     artist.hidden = !song.artist;
@@ -359,5 +399,5 @@ window.AnimeMotion = (function () {
       .fromTo(texts, { y: 14, opacity: 0 }, { y: 0, opacity: 1, duration: 0.4, ease: 'expo.out', stagger: 0.05, immediateRender: false, clearProps: 'transform,opacity' }, 0.26);
   }
 
-  return { playIntro, stopIntro, swapDisc, isReduced, stopSeries, enterSeries, dealCards, reflow, addRows, shelve, nudge, bindTilt, openTome, closeTome };
+  return { playIntro, stopIntro, swapDisc, isReduced, stopSeries, enterSeries, dealCards, reflow, addRows, shelve, nudge, bindTilt, openTome, closeTome, pullTab };
 })();
