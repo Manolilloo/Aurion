@@ -1,0 +1,87 @@
+/* =========================================================
+   AURION // LO QUE SALE EN DISCORD
+   Una hoja de papel que sale del borde derecho y se guarda en su pestaña, debajo de la de Opciones.
+   La pestaña llega empujando: Opciones sube y se asienta. Solo se mueven `translate` y `opacity`.
+   ========================================================= */
+.an { --dc-push: cubic-bezier(.3, 1.7, .45, 1); }
+.an #an-options-toggle { transition: transform .5s var(--an-sheet), padding .2s ease, translate .5s var(--dc-push); }
+.an.has-discord #an-options-toggle { translate: 0 -72px; }
+.an #dc-tab { translate: 0 75px; visibility: hidden; opacity: 0; transition: transform .5s var(--an-sheet), padding .2s ease, translate .42s var(--an-out), opacity .2s ease, visibility 0s .42s; }
+.an:not(.has-discord) #dc-tab { translate: 64px 75px; }
+.an.has-discord #dc-tab { visibility: visible; opacity: 1; transition: transform .5s var(--an-sheet), padding .2s ease, translate .46s var(--an-out), opacity .1s ease, visibility 0s; }
+.an:is(.is-searching, .is-saga) #dc-tab { visibility: hidden; }
+#dc-tab .an-ic { fill: currentColor; stroke: none; }
+
+.dc { position: fixed; z-index: 12; right: 20px; top: calc(50% + 24px); width: min(392px, 100vw - 40px); max-height: calc(100vh - 110px); display: flex; flex-direction: column; padding: 22px 22px 18px; border-radius: 26px; background: var(--an-paper); color: var(--an-ink); box-shadow: inset 0 1.5px 0 oklch(1 0 0 / .7), 0 6px 0 var(--an-paper-edge), 0 30px 46px -14px oklch(0 0 0 / .7); translate: calc(100% + 40px) -50%; rotate: 5deg; transform-origin: 100% 50%; visibility: hidden; transition: translate .4s cubic-bezier(.5, 0, .75, .3), rotate .4s ease-in, visibility 0s .4s; }
+.dc.is-open { translate: 0 -50%; rotate: 0deg; visibility: visible; transition: translate .62s cubic-bezier(.2, 1.15, .3, 1), rotate .62s cubic-bezier(.2, 1.15, .3, 1), visibility 0s; }
+.dc h2 { margin-right: 44px; font: 400 23px/1.2 var(--an-display); color: var(--an-ink); text-wrap: balance; }
+.dc-text { margin-top: 6px; font-size: 15px; line-height: 1.42; color: var(--an-ink-soft); text-wrap: pretty; overflow-wrap: anywhere; }
+.an .dc .dc-close { position: absolute; right: 12px; top: 12px; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 13px; color: var(--an-ink); }
+.an .dc .dc-close:hover { background: var(--an-paper-fill); }
+
+/* Cómo se ve en el perfil */
+.dc-look { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 0 12px; margin-top: 16px; padding: 14px; border-radius: 20px; background: var(--an-seal); color: var(--an-paper); transition: opacity .2s ease; }
+.dc-look[hidden], .dc [hidden] { display: none; }
+.dc-look.is-off { opacity: .55; }
+.dc-art { position: relative; align-self: start; height: 104px; }
+.dc-art img { width: 100%; height: 100%; object-fit: cover; border-radius: 11px; background: oklch(from var(--an-paper) l c h / .14); }
+.dc-art small { position: absolute; left: 6px; top: 6px; padding: 2px 7px 3px; border-radius: 7px; background: var(--an-paper); color: var(--an-ink); font-size: 12px; font-weight: 700; line-height: 1.2; }
+.dc-art i { position: absolute; right: -8px; bottom: -8px; width: 32px; height: 32px; border-radius: 50%; border: 3px solid var(--an-seal); background: url("../assets/icons/aurion.png") center / cover var(--an-ink); }
+.dc-words { display: flex; flex-direction: column; min-width: 0; }
+.dc-words small { font-size: 13px; font-weight: 700; color: oklch(from var(--an-paper) l c h / .8); }
+.dc-words strong { margin-top: 1px; font: 400 19px/1.2 var(--an-display); display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.dc-words span { margin-top: 3px; font-size: 14.5px; line-height: 1.3; text-wrap: balance; }
+.dc-words #dc-below { font-weight: 700; }
+.dc-words .dc-third { color: oklch(from var(--an-paper) l c h / .74); }
+.dc-words .dc-time span { margin: 0; font-size: 13px; }
+.dc-time { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 9px; margin-top: auto; padding-top: 5px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.dc-time em { height: 5px; overflow: hidden; border-radius: 3px; background: oklch(from var(--an-paper) l c h / .22); }
+.dc-time em::after { content: ""; display: block; height: 100%; border-radius: 3px; background: var(--an-paper); transform: scaleX(var(--at, 0)); transform-origin: 0 50%; }
+.dc-links { grid-column: 1 / -1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 18px; }
+.dc-links span { padding: 8px 6px 9px; border-radius: 11px; background: oklch(from var(--an-paper) l c h / .16); font-size: 14px; font-weight: 700; text-align: center; white-space: nowrap; }
+
+.dc-picture { display: flex; align-items: center; gap: 4px; margin-top: 12px; padding: 4px; border: 0; border-radius: 14px; background: var(--an-paper-fill); }
+.dc-picture legend { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.dc-picture label { position: relative; flex: 1 1 auto; cursor: pointer; }
+.dc-picture input { position: absolute; opacity: 0; pointer-events: none; }
+.dc-picture span { display: grid; place-items: center; min-height: 36px; padding: 0 10px; border-radius: 11px; font-size: 14.5px; font-weight: 700; white-space: nowrap; transition: background-color .18s ease, color .18s ease; }
+.dc-picture label:hover span { background: oklch(from var(--an-ink) l c h / .08); }
+.an .dc-picture input:checked + span { background: var(--an-seal); color: var(--an-paper); }
+.dc-picture input:focus-visible + span { outline: 3px solid var(--an-seal); outline-offset: 2px; }
+
+.dc-answers { display: grid; grid-template-columns: 1.35fr 1fr; gap: 10px; margin-top: 16px; }
+.an .dc-answers button { min-height: 50px; padding: 0 12px; border-radius: 15px; font: 400 16px/1.1 var(--an-display); background: var(--an-paper-fill); color: var(--an-ink); transition: transform .18s var(--an-out), filter .16s ease; }
+.an .dc-answers #dc-yes { background: var(--an-seal); color: var(--an-paper); }
+.an .dc-answers button:hover { filter: brightness(1.07); }
+.an .dc-answers button:active { transform: scale(.97); }
+
+.dc-find { display: flex; flex-direction: column; min-height: 0; margin-top: 14px; }
+.an .dc-find input { width: 100%; min-height: 48px; padding: 0 16px; border-radius: 15px; background: oklch(from var(--an-paper) calc(l + .07) calc(c * .5) h); color: var(--an-ink); font-size: 16px; font-weight: 700; box-shadow: inset 0 2px 4px oklch(from var(--an-ink) l c h / .22); }
+.dc-find[aria-busy] .dc-results { opacity: .5; }
+.dc-results { height: 268px; margin: 10px -6px 0; padding: 0 6px; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--an-paper-edge) transparent; transition: opacity .15s ease; }
+.an .dc-results button { display: grid; grid-template-columns: 44px minmax(0, 1fr); align-items: center; gap: 12px; width: 100%; padding: 6px; border-radius: 13px; text-align: left; color: var(--an-ink); }
+.an .dc-results button:hover { background: var(--an-paper-fill); }
+.dc-results:empty { height: 0; margin: 0; }
+.dc-results img { width: 44px; height: 60px; object-fit: cover; border-radius: 7px; background: var(--an-paper-fill); }
+.dc-results b { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 15px; line-height: 1.25; }
+.dc-results i { font-size: 14px; font-style: normal; color: var(--an-ink-soft); }
+.dc-results p { padding: 18px 6px; font-size: 15px; }
+
+.dc-foot { display: flex; flex-wrap: wrap; gap: 2px 4px; margin: 10px -8px -4px; }
+.an .dc-foot button { min-height: 40px; padding: 0 9px; border-radius: 11px; font-size: 14.5px; font-weight: 700; color: var(--an-ink); }
+.an .dc-foot button:hover { background: var(--an-paper-fill); }
+.an .dc-foot #dc-off { margin-left: auto; }
+.an .dc :is(button, input):focus-visible { outline: 3px solid var(--an-seal); outline-offset: 2px; }
+
+/* En vertical las dos pestañas van abajo: la de Discord, encima */
+@media (max-aspect-ratio: 1/1) {
+  .an.has-discord #an-options-toggle { translate: 0 0; }
+  .an #dc-tab, .an.has-discord #dc-tab { bottom: 68px; translate: 0 0; }
+  .an:not(.has-discord) #dc-tab { translate: 100% 0; }
+}
+
+body.perf-mode-active :is(.dc, .an #dc-tab, .an #an-options-toggle) { transition-duration: .01s !important; transition-delay: 0s !important; }
+@media (prefers-reduced-motion: reduce) {
+  .dc, .dc.is-open { rotate: 0deg; transition: none; }
+  .an :is(#dc-tab, #an-options-toggle) { transition: none; }
+}

@@ -1,5 +1,5 @@
 #define MyAppName "Aurion"
-#define MyAppVersion "2.12.1"
+#define MyAppVersion "2.13.11"
 #define MyAppPublisher "Aurion Project"
 #define MyAppExeName "Aurion.exe"
 
@@ -36,6 +36,8 @@ SetupIconFile=icon.ico
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+; Solo se cierra lo que use los programas de Aurion. Un reproductor abierto desde Aurion no se toca
+CloseApplicationsFilter=*.exe
 
 [Languages]
 Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
@@ -52,7 +54,9 @@ Type: filesandordirs; Name: "{app}\_internal\extension"
 Type: files; Name: "{app}\extension\background.js"
 
 [Files]
-Source: "dist\Aurion\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "dist\Aurion\*"; DestDir: "{app}"; Excludes: "\_internal\VCRUNTIME140*.dll"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Las versiones anteriores a la 2.13.7 se las prestaban a mpv: si ya están y son iguales, no se escriben
+Source: "dist\Aurion\_internal\VCRUNTIME140*.dll"; DestDir: "{app}\_internal"
 Source: "extension\*"; DestDir: "{app}\extension"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]

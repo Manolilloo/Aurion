@@ -12,6 +12,7 @@
   <link rel="stylesheet" href="css/updates.css">
   <link rel="stylesheet" href="css/settings.css">
   <link rel="stylesheet" href="css/panels.css">
+  <link rel="stylesheet" href="css/discord.css">
 </head>
 
 <body class="mode-anime">
@@ -256,6 +257,35 @@
     <button class="an-tab" id="an-options-toggle" type="button" aria-expanded="false" aria-controls="an-options">
       <svg class="an-ic" aria-hidden="true"><use href="#ic-tune"/></svg><span>Opciones</span>
     </button>
+    <!-- DISCORD: la tarjeta sale del borde y se guarda en su pestaña (css/discord.css + js/modules/discord_card.js) -->
+    <button class="an-tab" id="dc-tab" type="button" aria-expanded="false" aria-controls="dc" inert>
+      <svg class="an-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.3 5.4A17 17 0 0 0 15 4l-.5 1.1a15.6 15.6 0 0 0-5 0L9 4a17 17 0 0 0-4.3 1.4C2 9.5 1.2 13.4 1.6 17.3A17.2 17.2 0 0 0 6.9 20L8 18.2a11 11 0 0 1-1.8-.9l.5-.4a12.3 12.3 0 0 0 10.6 0l.5.4a11 11 0 0 1-1.8.9l1.1 1.8a17.2 17.2 0 0 0 5.3-2.7c.5-4.5-.8-8.4-3.1-11.9ZM8.6 14.9c-1 0-1.9-1-1.9-2.1s.8-2.1 1.9-2.1 1.9 1 1.9 2.1-.8 2.1-1.9 2.1Zm6.9 0c-1 0-1.9-1-1.9-2.1s.8-2.1 1.9-2.1 1.9 1 1.9 2.1-.8 2.1-1.9 2.1Z"/></svg><span>Discord</span>
+    </button>
+    <aside class="dc" id="dc" aria-labelledby="dc-title" inert>
+      <button class="dc-close" id="dc-close" type="button" aria-label="Guardar en el borde"><svg class="an-ic" aria-hidden="true"><use href="#ic-close"/></svg></button>
+      <h2 id="dc-title" aria-live="polite"></h2>
+      <p class="dc-text" id="dc-text"></p>
+      <div class="dc-look" id="dc-look" hidden>
+        <div class="dc-art"><img id="dc-cover" alt=""><small aria-hidden="true">AniList</small><i></i></div>
+        <div class="dc-words">
+          <small>Viendo</small><strong id="dc-name"></strong><span id="dc-below"></span><span class="dc-third" id="dc-third"></span>
+          <div class="dc-time" id="dc-time" hidden><span id="dc-at"></span><em id="dc-bar"></em><span id="dc-end"></span></div>
+        </div>
+        <div class="dc-links" aria-hidden="true"><span>⬇️ Conseguir Aurion</span><span>⭐ Dar una estrella</span></div>
+      </div>
+      <fieldset class="dc-picture" id="dc-picture" hidden>
+        <legend>Imagen</legend>
+        <label><input type="radio" name="dc-picture" value="both"><span>Las dos</span></label>
+        <label><input type="radio" name="dc-picture" value="cover"><span>Portada</span></label>
+        <label><input type="radio" name="dc-picture" value="scene"><span>Escena</span></label>
+      </fieldset>
+      <div class="dc-answers" id="dc-answers" hidden><button id="dc-yes" type="button"></button><button id="dc-no" type="button"></button></div>
+      <div class="dc-find" id="dc-find" hidden>
+        <input id="dc-q" type="text" autocomplete="off" spellcheck="false" placeholder="Nombre del anime" aria-label="Nombre del anime">
+        <div class="dc-results" id="dc-results"></div>
+      </div>
+      <div class="dc-foot" id="dc-foot"><button id="dc-other" type="button"></button><button id="dc-hide" type="button">No enseñar esta</button><button id="dc-off" type="button">Apagar</button></div>
+    </aside>
     <aside class="an-sheet" id="an-options" aria-labelledby="an-options-title" inert>
       <div class="an-sechead">
         <h2 id="an-options-title">Opciones</h2>
@@ -397,7 +427,7 @@
       </div>
       <div class="ac-month">
         <div class="ac-week" aria-hidden="true"><span>Lun</span><span>Mar</span><span>Mié</span><span>Jue</span><span>Vie</span><span>Sáb</span><span>Dom</span></div>
-        <div class="ac-grid" id="ac-grid" data-swipe="150" role="group" aria-label="Días del mes"></div>
+        <div class="ac-grid" id="ac-grid" role="group" aria-label="Días del mes"></div>
         <div class="ac-error"><p>AniList no responde.</p><button class="ad-btn is-main" id="ac-retry" type="button">Volver a probar</button></div>
       </div>
     </section>
@@ -833,16 +863,6 @@
     <article class="st-door" id="st-hear" style="--i:3">
       <button class="st-spine" id="st-tab-hear" type="button" role="tab" aria-controls="st-page-hear"><span>Sonido</span></button>
       <div class="st-page st-page-hear" id="st-page-hear" role="tabpanel" aria-labelledby="st-tab-hear">
-        <section class="st-sound" id="st-card-sound">
-          <button class="st-bars" id="st-hear-sound" type="button" aria-label="Escuchar los botones"></button>
-          <label class="st-switch"><b>Al usar Aurion</b><input id="st-sound" type="checkbox"><i></i></label>
-          <p class="st-note">Todo lo que tocas: botones, páginas, barras y al escribir. La música de los openings va aparte.</p>
-        </section>
-        <section class="st-sound" id="st-card-notify">
-          <button class="st-bars" id="st-hear-notify" type="button" aria-label="Escuchar el aviso de descarga terminada"></button>
-          <label class="st-switch"><b>Al terminar una descarga</b><input id="st-notify" type="checkbox"><i></i></label>
-          <p class="st-note">Cuatro notas cuando se acaba la cola y dos que bajan si algo falla, aunque lo demás esté en silencio.</p>
-        </section>
       </div>
     </article>
 
@@ -863,6 +883,8 @@
           <p id="st-receiver"><b>Receptor</b>Escucha a la extensión<span></span></p>
         </div>
         <ul class="st-rows">
+          <li><label class="st-switch"><p><b>Esconder junto al reloj</b><span>Al minimizar o cerrar. Para salir del todo: clic derecho en el icono</span></p><input id="st-tray" type="checkbox"><i></i></label></li>
+          <li id="st-discord-row" hidden><label class="st-switch"><p><b>Enseñar en Discord lo que ves</b><span>Solo los episodios de tu carpeta de anime</span></p><input id="st-discord" type="checkbox"><i></i></label></li>
           <li><p><b>Extensión del navegador</b><span id="st-extension-text"></span></p><button class="st-btn" id="st-extension" type="button">Poner o revisar</button></li>
           <li><p><b>Restos de descargas</b><span>Archivos temporales que quedaron a medias</span></p><button class="st-btn" id="st-clean" type="button">Limpiar</button></li>
           <li><p><b>Registro de descargas</b><span>Para ver por qué ha fallado una</span></p><button class="st-btn" id="st-log" type="button">Abrir</button></li>
@@ -1005,6 +1027,7 @@
   <script src="js/modules/anime_discover.js"></script>
   <script src="js/modules/anime_calendar.js"></script>
   <script src="js/modules/tome_scenes.js"></script>
+  <script src="js/modules/discord_card.js"></script>
   <script src="js/modules/anime_view.js"></script>
   <script src="js/modules/anime.js"></script>
   <script src="js/modules/panel_kit.js"></script>

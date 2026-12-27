@@ -40,12 +40,15 @@ from .updater import Updater, parse_version
 from .secure_storage import write_protected_file
 from .anime_catalog import AnimeCatalog
 from .episode_places import LIKELY, MAX_EPISODES, chosen_entries, entry_of_page, likeness, names_of as entry_names, place, place_from, place_in_show, read_layout, show_of_page
+from .outside import launch, open_path, show_in_folder
+from .presence import Presence
 from .season_guide import MIN_EPISODES
 from .anime_discover import AnimeDiscover
+from .tray import Tray
 from .youtube_catalog import YouTubeError, list_id_from, video_id_from
 from .window_frame import Companion, WindowMover, apply_zoom, bring_to_front, drag_path_out, flash_taskbar, follow_mouse_resize, save_memory
 
-APP_VERSION = "2.12.1"
+APP_VERSION = "2.13.11"
 SECTIONS = ("anime", "youtube")
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _LEGACY_CONFIG_FILE = os.path.join(_PROJECT_ROOT, "config.json")
@@ -286,6 +289,16 @@ class AurionBridge:
         self.db = AurionDatabase()
         self.downloader = AurionDownloader(self)
         self._starts_maximized = False
+        self.tray = Tray(
+            os.path.join(_PROJECT_ROOT, "assets", "icon.ico"),
+            on_exit=lambda: threading.Thread(target=self.close_app, daemon=True).start(),
+            on_show=lambda: self._on_minimized(False),
+        )
+        self._asked_about = set()   # avisos de Discord ya dados en esta sesión
+        self.presence = Presence(
+            self.db, self._catalog, folder=self._anime_folder, answer=self._discord_answer, notify=self._on_presence,
+            picture=self._discord_picture,
+        )
         self.updater = Updater(
             APP_VERSION,
             os.path.join(get_app_data_dir(), "update_state.json"),
@@ -498,6 +511,9 @@ class AurionBridge:
                 "speed_limit": "0",
                 "file_conflict": "rename",
                 "aria_connections": "16",
+                "tray_on_minimize": True,
+                "discord_presence": None,   # aún no se le ha preguntado
+                "discord_picture": "both",
                 "sections_order": list(SECTIONS),
                 "sections_visibility": dict.fromkeys(SECTIONS, True)
             }
@@ -683,7 +699,7 @@ class AurionBridge:
         folder = str(self.config[section].get("dir") or "").strip()
         if not folder or not os.path.isdir(folder):
             return False
-        subprocess.Popen(["explorer", os.path.normpath(folder)])
+        open_path(os.path.normpath(folder))
         return True
 
     def _read_limited_response(self, response, max_bytes=4 * 1024 * 1024):
@@ -1022,15 +1038,94 @@ class AurionBridge:
 
     def bring_forward(self):
         """Pone Aurion delante: ha llegado un episodio y hay que contestar."""
-        return bool(self._window) and bring_to_front(self._window)
+        return bool(self._window) and (self.tray.show() or bring_to_front(self._window))
 
     def ask_attention(self):
         """El botón de la barra de tareas parpadea si Aurion está detrás de otra ventana."""
+        if self.tray.say("La cola ha terminado", "Algún episodio ha fallado. Pulsa aquí para verlo."):
+            return True
         return bool(self._window) and flash_taskbar(self._window)
 
+    def _settings(self):
+        settings = self.config.get("settings")
+        return settings if isinstance(settings, dict) else {}
+
     def minimize_window(self):
-        if self._window:
+        """El botón de minimizar de Aurion: junto al reloj o, si se prefiere, en la barra de tareas."""
+        if not self._window:
+            return
+        if not self._hide_by_the_clock():
             self._window.minimize()
+
+    def leave_window(self):
+        """La X de Aurion: sigue junto al reloj, y se cierra del todo con «Salir» en su icono o si se prefiere así."""
+        if self._window and not self._hide_by_the_clock():
+            self.close_app()
+
+    def _hide_by_the_clock(self):
+        if self._settings().get("tray_on_minimize", True) is False or not self.tray.hide(self._window):
+            return False
+        self._on_minimized(True)
+        if not self.config.get("tray_exit_told"):
+            self.save_config({"tray_exit_told": True})
+            self.tray.say("Aurion sigue aquí", "Pulsa el icono para volver. Para cerrarlo del todo: clic derecho y «Salir».")
+        return True
+
+    # ---------------------------------------------------------------- Discord
+    def _anime_folder(self):
+        anime = self.config.get("anime")
+        folder = anime.get("dir") if isinstance(anime, dict) else ""
+        return folder.strip() if isinstance(folder, str) and folder.strip() else self.downloader._get_fallback_default_dir()
+
+    def _discord_answer(self):
+        answer = self._settings().get("discord_presence")
+        return answer if isinstance(answer, bool) else None
+
+    def _on_presence(self, state):
+        """Lo cuenta a la interfaz y, si hace falta una respuesta y Aurion no está a la vista, avisa una vez."""
+        if not self._window:
+            return
+        self._window.evaluate_js(f"window.onPresence && window.onPresence({json.dumps(state)})")
+        playing = state["playing"]
+        if not playing or not (state["answer"] is None or playing["status"] in ("confirm", "unknown")):
+            return
+        about = playing["key"] if state["answer"] else "answer"
+        if about not in self._asked_about:
+            self._asked_about.add(about)
+            self.tray.say(f"¿Estás viendo {playing['title']}?", "Pulsa aquí para enseñarlo en Discord.")
+
+    def get_presence(self):
+        return self.presence.state
+
+    def set_presence(self, is_on):
+        """Enciende o apaga la tarjeta de Discord."""
+        if not isinstance(is_on, bool):
+            return False
+        saved = self.save_config({"settings": {"discord_presence": is_on}})
+        self.presence.refresh()
+        return saved
+
+    def _discord_picture(self):
+        wanted = self._settings().get("discord_picture")
+        return wanted if wanted in ("cover", "scene") else "both"
+
+    def set_presence_picture(self, picture):
+        """Qué imagen lleva la tarjeta: la portada (cover), la escena del episodio (scene) o una y otra (both)."""
+        if picture not in ("cover", "scene", "both"):
+            return False
+        saved = self.save_config({"settings": {"discord_picture": picture}})
+        self.presence.refresh()
+        return saved
+
+    def choose_presence(self, key, anime_id):
+        """Qué anime es lo que se está viendo; None para no enseñar esa serie."""
+        if not isinstance(key, str) or not 0 < len(key) <= 400 or not (anime_id is None or type(anime_id) is int and anime_id > 0):
+            return False
+        try:
+            return self.presence.choose(key, anime_id)
+        except Exception as exc:
+            print(f"[Discord] {type(exc).__name__}: {exc}")
+            return False
 
     def toggle_maximize_window(self):
         if not self._window:
@@ -1111,6 +1206,7 @@ class AurionBridge:
             print(f"[Bridge] Error durante el cierre: {e}")
 
         if self._window:
+            self.tray.remove()
             self._window.destroy()
 
     def cancel_download_task(self, task_id):
@@ -1293,9 +1389,10 @@ class AurionBridge:
         """La interfaz ya se ve. Tras un reinicio, además, recupera la ventana maximizada."""
         self.updater.mark_alive()
         self._is_interface_ready = True
+        self.presence.start()
         if self._came_from_browser and self._window:
             self._came_from_browser = False
-            bring_to_front(self._window)
+            self.bring_forward()
         if self._starts_maximized and self._window:
             self._starts_maximized = False
             self._window.maximize()
@@ -1343,9 +1440,9 @@ class AurionBridge:
         try:
             folder_path = os.path.dirname(CONFIG_FILE)
             if os.path.exists(CONFIG_FILE):
-                subprocess.Popen(['explorer', f'/select,{os.path.normpath(CONFIG_FILE)}'])
+                show_in_folder(CONFIG_FILE)
             else:
-                subprocess.Popen(['explorer', os.path.normpath(folder_path)])
+                open_path(os.path.normpath(folder_path))
             return True
         except Exception as e:
             print(f"[open_config_folder] Error: {e}")
@@ -1362,7 +1459,7 @@ class AurionBridge:
                     pass
 
             if hasattr(os, "startfile"):
-                os.startfile(log_path)
+                open_path(log_path)
             else:
                 subprocess.Popen(["xdg-open", log_path])
             return True
@@ -1415,7 +1512,7 @@ class AurionBridge:
             return False
         try:
             self._window.evaluate_js(f"window.onYouTubeLink && window.onYouTubeLink({json.dumps(link)});")
-            bring_to_front(self._window)
+            self.bring_forward()
         except Exception as exc:
             print(f"[Core] No se pudo abrir el enlace de YouTube: {exc}")
             return False
@@ -1458,10 +1555,10 @@ class AurionBridge:
             base_dir = os.path.dirname(ext_path)
 
             if os.path.exists(ext_path):
-                subprocess.Popen(['explorer', f'/select,{os.path.normpath(ext_path)}'])
+                show_in_folder(ext_path)
                 return True
             else:
-                subprocess.Popen(['explorer', os.path.normpath(base_dir)])
+                open_path(os.path.normpath(base_dir))
                 return False
         except Exception as e:
             print(f"[open_extension_folder] Error: {e}")
@@ -1571,14 +1668,14 @@ class AurionBridge:
                     pass
 
                 if chosen_exe and os.path.isfile(chosen_exe):
-                    subprocess.Popen(
+                    launch(
                         [chosen_exe, "--new-window", effective_url],
                         creationflags=flags,
                         stdout=subprocess.DEVNULL,
                         stderr=subprocess.DEVNULL,
                     )
                 else:
-                    os.startfile(effective_url)
+                    open_path(effective_url)
 
             except Exception as e:
                 print(f"[Core] Error abriendo navegador: {e}")
@@ -1660,15 +1757,10 @@ class AurionBridge:
         if not os.path.isfile(file_path):
             return False
         try:
-            norm_p = os.path.normpath(os.path.abspath(file_path))
             if reveal_in_folder:
-                subprocess.Popen(
-                    ["explorer.exe", f"/select,{norm_p}"],
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                )
+                show_in_folder(file_path)
             else:
-                os.startfile(norm_p)
+                open_path(os.path.normpath(os.path.abspath(file_path)))
             return True
         except (OSError, subprocess.SubprocessError) as exc:
             print(f"[Bridge] Error abriendo archivo de historial: {exc}")

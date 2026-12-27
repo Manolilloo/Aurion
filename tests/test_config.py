@@ -74,12 +74,24 @@ class ConfigPersistenceTests(unittest.TestCase):
         self.assertTrue(self._load({"settings": {"finish_action": "open_folder"}})["anime"]["open_folder"])
 
     def test_only_opens_folders_that_exist(self):
-        with patch("core.bridge.subprocess.Popen") as popen:
+        with patch("core.bridge.open_path") as opened:
             self.bridge.config = {"anime": {"dir": self.temp_dir.name}, "youtube": {"dir": self.temp_dir.name + "-no"}}
             self.assertTrue(self.bridge.open_section_folder("anime"))
             self.assertFalse(self.bridge.open_section_folder("youtube"))
             self.assertFalse(self.bridge.open_section_folder("settings"))
-            self.assertEqual(popen.call_count, 1)
+            opened.assert_called_once_with(os.path.normpath(self.temp_dir.name))
+
+    def test_an_episode_is_opened_or_shown_in_its_folder(self):
+        path = os.path.join(self.temp_dir.name, "Una serie, con comas - Ep 7.mp4")
+        with patch("core.bridge.open_path") as opened, patch("core.bridge.show_in_folder") as shown:
+            self.assertFalse(self.bridge.open_history_file(path, True))     # ya no está
+            with open(path, "wb") as file:
+                file.write(b"x")
+            self.assertTrue(self.bridge.open_history_file(path, True))
+            shown.assert_called_once_with(path)
+            opened.assert_not_called()
+            self.assertTrue(self.bridge.open_history_file(path))
+            opened.assert_called_once_with(path)
 
     def test_missing_default_anime_folder_is_not_a_problem(self):
         factory = os.path.join(self.temp_dir.name, "Aurion")

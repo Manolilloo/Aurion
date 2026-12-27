@@ -1085,7 +1085,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
   btnClose?.addEventListener('click', () => {
     if (typeof playSynth === 'function') playSynth('click');
-    pyCall('close_app');
+    window.AnimeMusic?.pause?.();   // junto al reloj Aurion sigue en marcha, pero callado
+    pyCall('leave_window');
   });
 
   if (topNav) {

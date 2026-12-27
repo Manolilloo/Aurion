@@ -38,6 +38,7 @@ window.AnimeCalendar = (function () {
   let days = new Map();        // episodios de cada día
   let request = 0;
   let dayTimer = 0;
+  let monthTimer = 0;
   let opener = null;
 
   const isOpen = () => !$('an-calendar').hidden && !$('an-calendar').classList.contains('is-leaving');
@@ -64,6 +65,7 @@ window.AnimeCalendar = (function () {
     if (page.hidden || page.classList.contains('is-leaving')) return;
     request += 1;
     clearTimeout(dayTimer);
+    clearTimeout(monthTimer);
     host.setPage(false);
     if (!isInstant) window.playSynth?.('origami');
     const finish = () => { page.hidden = true; page.classList.remove('is-leaving'); $('ac-grid').replaceChildren(); };
@@ -89,19 +91,24 @@ window.AnimeCalendar = (function () {
     return { byDay, undated: data.undated };
   }
 
-  async function turnTo(name) {
+  function turnTo(name) {
     const way = month && name < month ? -1 : 1;
+    const isFirst = !month;
     if (month && name !== month) window.playSynth?.('sweep');
     month = name;
     const first = dayOf(`${month}-01`);
     $('ac-title').replaceChildren(make('span', '', upper(MONTH.format(first))), make('b', '', String(first.getFullYear())));
     $('ac-today').disabled = month === monthOf(today()) && day === today();
     renderGrid(way);
+    clearTimeout(monthTimer);
+    request += 1;   // lo que se estuviera esperando ya no es para este mes
     if (months.has(month)) { $('an-calendar').dataset.state = 'done'; return; }
-    await loadMonth();
+    $('an-calendar').dataset.state = 'loading';
+    monthTimer = setTimeout(loadMonth, isFirst ? 0 : 350); // al pasar meses deprisa solo se pide el último
   }
 
   async function loadMonth() {
+    if (!isOpen()) return;
     const mine = ++request;
     const name = month;
     $('an-calendar').dataset.state = 'loading';
@@ -369,7 +376,6 @@ window.AnimeCalendar = (function () {
     click('ac-discover', viaKeyboard => { close({ isInstant: true }); host.openDiscover(viaKeyboard); });
     click('ac-retry', loadMonth);
     $('an-calendar').addEventListener('keydown', onKey);
-    $('ac-grid').addEventListener('swipe', event => moveMonth(event.detail));
     let turned = 0;
     $('ac-grid').addEventListener('wheel', event => {
       event.preventDefault();

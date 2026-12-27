@@ -1,4 +1,5 @@
 """Catálogo de anime: reúne las temporadas, películas y OVAs de cada serie con las relaciones de AniList."""
+import html
 import json
 import re
 import ssl
@@ -22,7 +23,7 @@ STATUS = {"FINISHED": "TERMINADO", "RELEASING": "EN EMISIÓN"}
 EXTRA_LABELS = {"MOVIE": "Película", "OVA": "OVA", "ONA": "ONA", "SPECIAL": "Especial"}
 
 _FIELDS = """
-  id format status averageScore seasonYear episodes synonyms bannerImage
+  id format isAdult status averageScore seasonYear episodes synonyms bannerImage
   title { romaji english native }
   coverImage { extraLarge large color }
   startDate { year month day }
@@ -30,6 +31,10 @@ _FIELDS = """
 """
 _SEARCH = "query ($search: String, $size: Int) { Page(page: 1, perPage: $size) { media(search: $search, type: ANIME, sort: [SEARCH_MATCH, POPULARITY_DESC]) {%s} } }" % _FIELDS
 _BY_ID = "query ($ids: [Int], $size: Int) { Page(page: 1, perPage: $size) { media(id_in: $ids, type: ANIME) {%s} } }" % _FIELDS
+_CARD = """query ($ids: [Int], $size: Int) { Page(page: 1, perPage: $size) { media(id_in: $ids, type: ANIME) {
+  id format isAdult averageScore seasonYear episodes genres description(asHtml: false)
+  title { romaji english } coverImage { extraLarge large } studios(isMain: true) { nodes { name } }
+} } }"""
 
 _SEASON_PATTERNS = [
     re.compile(r"\b(\d{1,2})(?:st|nd|rd|th|ª|a)\s+(?:season|temporada)\b", re.I),
@@ -259,6 +264,14 @@ def to_item(node):
     }
 
 
+def read_description(text):
+    """La sinopsis de AniList sin etiquetas, sin destripes marcados y sin decir de dónde sale."""
+    text = re.sub(r"~!.*?!~", " ", str(text or ""), flags=re.S)
+    text = html.unescape(re.sub(r"<[^>]*>", "", re.sub(r"<br\s*/?>", " ", text, flags=re.I)))
+    text = re.split(r"\(Source:|\n\s*(?:Note|Notes|Source)s?:", text, flags=re.I)[0]
+    return " ".join(re.sub(r"[*_]{1,3}", "", text).split())
+
+
 # ---------------------------------------------------------------- preguntar a AniList
 def ask_anilist(query, variables, timeout=6):
     request = urllib.request.Request(
@@ -332,6 +345,24 @@ class AnimeCatalog:
     def volumes(self, anime_id, episodes=None):
         """Las temporadas en que se reparte una entrega larga, con sus episodios; vacía si es una sola."""
         return self._guide.volumes(anime_id, episodes)
+
+    def card(self, anime_id):
+        """Lo justo para enseñar una entrega, o None si AniList no la tiene."""
+        node = next(iter(self._ask(_CARD, {"ids": [anime_id], "size": 1})), None)
+        if not node:
+            return None
+        item = to_item(node)
+        studios = (node.get("studios") or {}).get("nodes") or []
+        return {
+            "id": item["id"], "title": item["title"], "image": item["image"], "format": node.get("format"),
+            "episodes": node.get("episodes"), "adult": node.get("isAdult") is True, "score": node.get("averageScore"),
+            "genres": node.get("genres") or [], "studio": studios[0]["name"] if studios else "",
+            "year": node.get("seasonYear"), "about": read_description(node.get("description")),
+        }
+
+    def episode(self, anime_id, season, number):
+        """{title, image, overview} de un episodio, o None si no se conoce."""
+        return self._guide.episode(anime_id, season, number)
 
     def collection(self, anime_id):
         """El anime completo al que pertenece una entrada, o None si no se conoce."""

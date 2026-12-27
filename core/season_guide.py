@@ -3,6 +3,7 @@
 AniList tiene One Piece como una serie única de más de mil episodios. ani.zip, gratuita y sin clave,
 dice a qué temporada de TheTVDB pertenece cada episodio. Solo se le envía el número de la serie.
 """
+import html
 import json
 import re
 import ssl
@@ -91,6 +92,29 @@ def read_fanart(data):
     return ""
 
 
+# «Episodio 7» no es un título
+_NO_TITLE = re.compile(r"(?:episode|episodio|cap[ií]tulo|tba|tbd)?[\s.#-]*\d*", re.IGNORECASE)
+
+
+def read_episodes(data):
+    """{número: {season, episode, title, image, overview}} de cada episodio, con el título en español si lo hay."""
+    episodes = data.get("episodes") if isinstance(data, dict) else None
+    found = {}
+    for key, episode in (episodes if isinstance(episodes, dict) else {}).items():
+        if not key.isdigit() or not isinstance(episode, dict):
+            continue
+        names = episode.get("title") if isinstance(episode.get("title"), dict) else {}
+        title = next((html.unescape(names[code]).strip() for code in ("es", "en", "x-jat") if isinstance(names.get(code), str) and names[code].strip()), "")
+        image, overview = episode.get("image"), episode.get("overview")
+        found[int(key)] = {
+            "season": episode.get("seasonNumber"), "episode": episode.get("episodeNumber"),
+            "title": "" if _NO_TITLE.fullmatch(title) else title,
+            "image": image if isinstance(image, str) and _SAFE_IMAGE.fullmatch(image) else "",
+            "overview": html.unescape(overview).strip() if isinstance(overview, str) else "",
+        }
+    return found
+
+
 def may_be_split(entry):
     """Serie larga, o en emisión sin que se sepa cuántos episodios tendrá."""
     episodes = entry.get("episodes")
@@ -106,6 +130,7 @@ class SeasonGuide:
         self._clock = clock
         self._known = {}
         self._scenes = {}
+        self._episodes = {}
         self._failed = {}
         self._lock = threading.Lock()
 
@@ -118,16 +143,17 @@ class SeasonGuide:
                 return None
         try:
             data = self._fetch(anime_id)
-            guide, scenes = read_guide(data), (read_fanart(data), read_scenes(data))
+            guide, scenes, episodes = read_guide(data), (read_fanart(data), read_scenes(data)), read_episodes(data)
         except urllib.error.HTTPError as exc:
             if exc.code != 404:
                 return self._fail(anime_id, exc)
-            guide, scenes = None, ("", {})
+            guide, scenes, episodes = None, ("", {}), {}
         except Exception as exc:
             return self._fail(anime_id, exc)
         with self._lock:
             self._known[anime_id] = guide
             self._scenes[anime_id] = scenes
+            self._episodes[anime_id] = episodes
         return guide
 
     def scenes(self, anime_id, season=1):
@@ -135,6 +161,15 @@ class SeasonGuide:
         self.of(anime_id)
         art, found = self._scenes.get(anime_id, ("", {}))
         return {"art": art, "shots": found.get(season) or (found[min(found)] if found else [])}
+
+    def episode(self, anime_id, season, number):
+        """{title, image, overview} de un episodio, o None. El número puede contar desde el principio o desde su temporada."""
+        guide = self.of(anime_id)
+        episodes = self._episodes.get(anime_id, {})
+        found = episodes.get(number)
+        if guide and len(guide["volumes"]) > 1 and (not found or found["season"] != season):
+            found = next((one for one in episodes.values() if (one["season"], one["episode"]) == (season, number)), None)
+        return {name: found[name] for name in ("title", "image", "overview")} if found else None
 
     def _fail(self, anime_id, exc):
         print(f"[Temporadas] Sin guía para {anime_id}: {exc}")

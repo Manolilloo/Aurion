@@ -2,7 +2,7 @@
  * Aurion - La cola de Anime, con varias series
  *
  * Los episodios de una serie comparten el mismo objeto `series`, que dice en qué carpeta van:
- * { title, altTitle, image, banner, meta, color, season, single, own, names }. `own` es la temporada que
+ * { id, title, altTitle, image, banner, meta, color, season, single, own, names }. `own` es la temporada que
  * le corresponde y `names`, cómo la llaman las webs. Cambiar la temporada de una serie mueve todos
  * sus episodios y ninguno de las demás. `volumes` son las temporadas de una serie que AniList guarda
  * entera, como One Piece: [{ season, first, last }]. Las funciones puras se prueban con Node.
@@ -51,7 +51,7 @@
     const known = all(state).find(series => series.title === item.title && series.season === season);
     if (known) return known;
     return {
-      title: item.title, altTitle: item.alt_title || '', image: item.image || '', banner: item.banner || '', meta: item.meta || '', color: item.color || '',
+      id: item.id || 0, title: item.title, altTitle: item.alt_title || '', image: item.image || '', banner: item.banner || '', meta: item.meta || '', color: item.color || '',
       season, single: season === 1 && Boolean(state.singleSeason), own: null, names: [], volumes: item.volumes || []
     };
   }
@@ -92,7 +92,7 @@
 
   /** Lo que recibe Python: cada episodio con los datos de su carpeta. */
   const forDownload = tasks => tasks.map(task => !task.series ? task : {
-    ...task, series: { title: task.series.title, season: task.series.season, single: task.series.single, cover: task.series.image }
+    ...task, series: { id: task.series.id || null, title: task.series.title, season: task.series.season, single: task.series.single, cover: task.series.image }
   });
 
   /** Pone una serie en la caja sin tocar la cola. */

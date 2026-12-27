@@ -9,6 +9,7 @@ const file = (series, episode, extra = {}) => ({
 test('separa la serie y el episodio del título de la tarea', () => {
   const parsed = Library.parseTaskTitle('DEATH NOTE - Ep 7');
   assert.equal(parsed.episode, 7);
+  assert.deepEqual(Library.parseTaskTitle('NARUTO - T2 Ep 60'), { series: 'NARUTO', episode: 60 });
   assert.equal(Library.normalizeTitle('  Déath   Note '), Library.normalizeTitle('death note'));
 });
 

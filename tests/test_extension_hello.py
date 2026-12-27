@@ -1,6 +1,6 @@
 import json
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from core.bridge import AurionBridge
 
@@ -52,6 +52,7 @@ class OpenYoutubeTests(unittest.TestCase):
     def setUp(self):
         self.bridge = object.__new__(AurionBridge)
         self.bridge._window = FakeWindow()
+        self.bridge.tray = Mock(**{"show.return_value": False})
 
     def test_video_and_list_reach_the_section_and_the_window_comes_forward(self):
         with patch("core.bridge.bring_to_front") as front:

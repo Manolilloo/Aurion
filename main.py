@@ -42,7 +42,7 @@ import webview
 from core.bridge import AurionBridge
 from core.browser_launch import FROM_BROWSER, register_installed
 from core.web_cache import always_check_files, drop_old_pages
-from core.window_frame import bring_to_front, restore_size
+from core.window_frame import restore_size
 
 def get_base_dir():
     if getattr(sys, 'frozen', False):
@@ -98,7 +98,7 @@ def set_window_icon():
 def on_loaded(window, bridge, helper_pid):
     import threading
     threading.Timer(0.3, set_window_icon).start()
-    instance.on_ask(lambda: bring_to_front(window))
+    instance.on_ask(bridge.bring_forward)
     bridge.updater.start(helper_pid)
     register_installed(get_app_data_dir())
 
@@ -152,6 +152,8 @@ def main():
         bridge.stop_internal_server()
     except Exception:
         pass
+    bridge.tray.remove()
+    bridge.presence.stop()
     instance.release()  # con la ventana cerrada y el puerto libre ya se puede abrir otro
 
     # Limpieza final una vez que la ventana se ha destruido
