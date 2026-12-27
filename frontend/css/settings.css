@@ -223,16 +223,25 @@ body.mode-youtube .st-big b { font-size: clamp(58px, 10.8cqw, 160px); font-stret
 .st-save .st-note { margin-top: -6px; }
 
 /* ---------- Sonido ---------- */
-.st-page-hear { display: grid; grid-template-rows: 1fr 1fr; gap: 24px; }
-.st-sound { min-height: 0; display: grid; grid-template: "bars bars" minmax(110px, 1fr) "name name" auto "note note" auto / 1fr 1fr; row-gap: 6px; }
-.st-bars { grid-area: bars; display: flex; align-items: center; justify-content: space-between; gap: 1.2%; padding: 0 28px !important; margin-bottom: 10px; border-radius: 26px; background: var(--in) !important; overflow: hidden; }
-.st-bars i { flex: 1; height: calc(var(--tall) * 100%); max-width: 26px; border-radius: 13px; background: var(--fg); }
-.st-bars:hover { filter: brightness(1.05); }
-.st-sound .st-switch { grid-area: name; }
+.st-page-hear { display: grid; grid-template: minmax(0, 1.35fr) minmax(0, 1fr) minmax(0, 1fr) / 1fr 1fr; gap: 24px 30px; }
+.st-vol { --p: 1; min-height: 0; display: flex; flex-direction: column; transition: opacity .2s; }
+.st-vol.is-all { grid-column: 1 / -1; }
+.st-vol.is-quiet { opacity: .45; }
+.st-vol header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.st-vol h3 { font: var(--heavy) clamp(20px, 2.3cqw, 29px)/1.1 var(--display); }
+.st-vol.is-all h3 { font-size: clamp(30px, 4.6cqw, 58px); }
+.st-vol header button { min-width: 84px; min-height: 40px; padding: 0 12px !important; border-radius: 13px; background: var(--in) !important; font-weight: 700 !important; font-size: 16px !important; font-variant-numeric: tabular-nums; white-space: nowrap; transition: filter .16s; }
+.st-vol header button:hover { filter: brightness(1.12); }
+.st-vol.is-all header button { min-width: 118px; min-height: 50px; font-size: 22px !important; }
+.st-wave { position: relative; flex: 1; min-height: 46px; display: flex; align-items: center; justify-content: space-between; gap: 1%; margin: 9px 0 7px; padding: 0 18px; border-radius: 20px; background: var(--in); overflow: hidden; }
+.st-vol.is-all .st-wave { border-radius: 26px; padding: 0 28px; }
+.st-wave i { flex: 1; max-width: 22px; height: calc(var(--tall) * 100%); border-radius: 12px; background: var(--pop); opacity: clamp(.2, var(--p) * var(--count) - var(--n), 1); }
+.st-wave input { position: absolute; inset: 0 18px; z-index: 1; width: calc(100% - 36px); height: 100%; margin: 0; opacity: 0; cursor: ew-resize; -webkit-appearance: none; }
+.st-wave input::-webkit-slider-runnable-track { height: 100%; }
+.st-wave input::-webkit-slider-thumb { -webkit-appearance: none; width: 2px; height: 100%; }
+.st-wave:has(:focus-visible) { outline: 3px solid var(--fg); outline-offset: 3px; }
 .st-switch b { font: var(--heavy) clamp(24px, 3cqw, 38px)/1.1 var(--display) !important; }
-.st-sound .st-note { grid-area: note; padding-right: 90px; }
 .st-save .st-switch b { font: 700 19px/1.25 var(--body) !important; }
-.st-sound:has(input:not(:checked)) .st-bars i { opacity: .35; }
 
 /* ---------- Aurion ---------- */
 .st-version .st-big b { font-size: clamp(64px, 9.6cqw, 150px); }
@@ -248,6 +257,8 @@ body.mode-youtube .st-big b { font-size: clamp(58px, 10.8cqw, 160px); font-stret
 .st-rows { list-style: none; }
 .st-rows li { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 68px; border-top: 2px solid var(--in); }
 .st-rows b { display: block; font-size: 17px; }
+.st-rows .st-switch { flex: 1; }
+.st-rows .st-switch b { font: 700 17px/1.4 var(--body) !important; }
 .st-rows p span { font-size: 15px; color: var(--mid); }
 .st-ask { display: flex; gap: 8px; }
 

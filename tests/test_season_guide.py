@@ -4,7 +4,7 @@ from unittest import mock
 
 from core.anime_catalog import AnimeCatalog
 from core.bridge import AurionBridge
-from core.season_guide import MAX_SCENES, SeasonGuide, read_fanart, read_guide, read_scenes
+from core.season_guide import MAX_SCENES, SeasonGuide, read_episodes, read_fanart, read_guide, read_scenes
 from tests.test_anime_catalog import FakeAniList, anime
 
 
@@ -157,6 +157,34 @@ class BridgeTests(unittest.TestCase):
         self.assertIsNone(bridge.get_volumes(1)[-1]["last"])
         for bad in ((1, 12), ("1", 100), (True, 100), (-1, None), (1, "100")):
             self.assertEqual(bridge.get_volumes(*bad), [], bad)
+
+
+class EpisodeTests(unittest.TestCase):
+    def test_the_title_is_clean_and_in_spanish_when_there_is_one(self):
+        shot = "https://img.test/1.jpg"
+        found = read_episodes({"episodes": {
+            "1": {"title": {"en": "Hello", "es": "Hola"}, "image": shot, "seasonNumber": 1, "episodeNumber": 1, "overview": "He &amp; she. "},
+            "2": {"title": {"en": "3+(&lt;-)1", "es": " "}, "image": "http://img.test/2.jpg"},
+            "3": {"title": {"en": "Episode 3"}}, "4": {"title": None}, "5": "roto", "S1": {"title": {"en": "Especial"}},
+        }})
+        self.assertEqual([(n, one["title"], one["image"]) for n, one in found.items()], [(1, "Hola", shot), (2, "3+(<-)1", ""), (3, "", ""), (4, "", "")])
+        self.assertEqual([one["overview"] for one in found.values()], ["He & she.", "", "", ""])
+        for broken in (None, [], {"episodes": []}):
+            self.assertEqual(read_episodes(broken), {})
+
+    def test_an_episode_is_found_by_either_numbering(self):
+        data = guide(1, (1, 50), (2, 50))
+        for number, episode in data["episodes"].items():
+            episode["title"] = {"en": f"Título {number}"}
+        seasons = SeasonGuide(lambda _id: data)
+        self.assertEqual(seasons.episode(1, 2, 60)["title"], "Título 60")     # contando desde el principio
+        self.assertEqual(seasons.episode(1, 2, 10)["title"], "Título 60")     # contando desde su temporada
+        self.assertIsNone(seasons.episode(1, 3, 10))
+
+    def test_without_network_there_is_no_episode(self):
+        def fail(_id):
+            raise OSError("sin red")
+        self.assertIsNone(SeasonGuide(fail).episode(1, 1, 1))
 
 
 if __name__ == "__main__":

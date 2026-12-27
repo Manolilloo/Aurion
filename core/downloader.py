@@ -38,6 +38,7 @@ from .download_profiles import (
     is_retryable_segment_error,
 )
 from .diagnostics import record_download_event
+from .outside import open_path
 from .stream_links import (
     BUSY,
     INCOMPLETE,
@@ -1417,7 +1418,7 @@ class AurionDownloader:
                         abs_dest = os.path.abspath(target_dest)
                         if os.path.exists(abs_dest):
                             print(f"[Core] Abriendo carpeta en explorador: {abs_dest}")
-                            os.startfile(abs_dest)
+                            open_path(abs_dest)
                     except Exception as exc:
                         print(f"[Core] Error abriendo carpeta: {exc}")
 
@@ -1454,6 +1455,18 @@ class AurionDownloader:
             "is_single_season": series.get("single") is True,
             "cover_url": series.get("cover") or "",
         }
+
+    @staticmethod
+    def _episode_file_name(title, config):
+        """«NARUTO - Ep 60» se guarda como «NARUTO - T2 Ep 60», salvo en una serie de una sola temporada."""
+        name, episode = re.fullmatch(r"(.*?)(?: - Ep (\d+))?", title, re.DOTALL).groups()
+        if episode is None or config.get("is_single_season"):
+            return title
+        try:
+            season = max(1, min(int(config.get("season_num", 1)), 999))
+        except (TypeError, ValueError):
+            season = 1
+        return f"{name} - T{season} Ep {episode}"
 
     @staticmethod
     def _folder_to_show(folders):
@@ -1791,38 +1804,13 @@ class AurionDownloader:
 
         mode = config.get("active_mode", "anime")
         if mode == "anime" and not is_yt:
-            ep_match = re.search(r'(?:[\s\-_]+(?:Episodio|Capitulo|Episode|Cap|Ep|E)[\s\-_]*|#\s*)(\d+)', clean_file_title, re.IGNORECASE)
-            sea_match = re.search(
-                r'(?:(\d+)(?:st|nd|rd|th|da|ra)?\s*(?:season|temporada))|(?:(?:season|temporada)\s*(\d+))|(?:\bS(\d+)\b)',
-                clean_file_title,
-                re.IGNORECASE
-            )
+            clean_file_title = self._episode_file_name(clean_file_title, config)
 
-            if ep_match:
-                ep_num = int(ep_match.group(1))
-                detected_season = None
-                if sea_match:
-                    s_str = sea_match.group(1) or sea_match.group(2) or sea_match.group(3)
-                    if s_str and s_str.isdigit():
-                        detected_season = int(s_str)
-
-                final_s = detected_season if detected_season is not None else int(config.get("season_num", 1))
-
-                raw_base_name = clean_file_title[:ep_match.start()].strip()
-                clean_anime_base = re.sub(
-                    r'[\s\-_]*(?:(?:\d+(?:st|nd|rd|th|da|ra)?\s*(?:season|temporada))|(?:(?:season|temporada)\s*\d+)|(?:\bS\d+\b)).*$',
-                    '',
-                    raw_base_name,
-                    flags=re.IGNORECASE
-                ).strip()
-                if not clean_anime_base:
-                    clean_anime_base = raw_base_name or "Episodio"
-
-                clean_file_title = f"{clean_anime_base} - S{final_s:02d}E{ep_num:02d}"
-
-        expected_final_path = os.path.join(dest_folder, f"{clean_file_title}.{fmt_choice}")
-        if self._skip_existing_output(task_id, expected_final_path, file_conflict_policy, is_yt):
-            return True
+        # Hasta la 2.12 el nombre no llevaba la temporada: esos archivos también cuentan como ya bajados
+        for known_name in dict.fromkeys((clean_file_title, sanitize_path_component(str(title), "video", 70))):
+            expected_final_path = os.path.join(dest_folder, f"{known_name}.{fmt_choice}")
+            if self._skip_existing_output(task_id, expected_final_path, file_conflict_policy, is_yt):
+                return True
 
         task_temp_dir = os.path.join(dest_folder, f".tmp_{task_id}")
         os.makedirs(task_temp_dir, exist_ok=True)
@@ -2227,7 +2215,9 @@ class AurionDownloader:
                 if height == 'N/A' and info.get('requested_downloads'):
                     height = info['requested_downloads'][0].get('height') or 'N/A'
             final_res_label = yt_label or (f"{height}p" if height != 'N/A' else None)
-            clean_name_check = "".join(c for c in title if c not in r'\/:*?"<>|').strip() or "video"
+            clean_name_check = clean_file_title if mode == "anime" and not is_yt else (
+                "".join(c for c in title if c not in r'\/:*?"<>|').strip() or "video"
+            )
 
             generated_files = [f for f in os.listdir(task_temp_dir) if not f.endswith('.part') and not f.startswith('.')]
             final_file_path = os.path.join(dest_folder, f"{clean_name_check}.{fmt_choice}")
@@ -2363,6 +2353,10 @@ class AurionDownloader:
                     file_path=os.path.abspath(final_file_path),
                     source_url=url
                 )
+                series = task.get("series")
+                if not is_yt and isinstance(series, dict) and type(series.get("id")) is int:
+                    number = re.search(r" - Ep (\d+)$", title)
+                    self.bridge.db.tag_episode(final_file_path, series["id"], config.get("season_num"), int(number[1]) if number else None)
 
             if is_yt:
                 self._youtube_event("onYouTubeProgress", {

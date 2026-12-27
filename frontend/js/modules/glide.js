@@ -3,7 +3,6 @@
  * y al soltar sigue un poco. Vale para cualquier zona que se desplace, sin tener que apuntarla.
  *   data-fade     difumina el lado por el que queda algo por ver (por defecto, en filas horizontales)
  *   data-snap     al parar encaja en el elemento más cercano
- *   data-swipe    no se desplaza: avisa con un evento «swipe» (1 o -1) cada tantos píxeles
  *   data-no-drag  no se arrastra desde aquí
  */
 (function (root, factory) {
@@ -165,7 +164,6 @@
     for (const el of around(target)) {
       // Lo que se mueve con el dedo por su cuenta: una tirilla, un mando, el carrusel
       if (getComputedStyle(el).touchAction === 'none') return zones;
-      if (el.dataset.swipe) zones.x.push({ el, size: Number(el.dataset.swipe) });
       for (const axis of ['x', 'y']) if (scrolls(el, axis)) zones[axis].push({ el });
     }
     return zones;
@@ -198,11 +196,6 @@
     const { drag } = press;
     if (!drag) return;
     const hand = drag.axis === 'x' ? event.clientX : event.clientY;
-    if (drag.size) {
-      const steps = Math.trunc((drag.hand - hand) / drag.size);
-      if (steps) { drag.hand -= steps * drag.size; drag.el.dispatchEvent(new CustomEvent('swipe', { detail: Math.sign(steps) })); }
-      return;
-    }
     drag.el[AXES[drag.axis].at] = drag.from + drag.hand - hand;
     drag.samples.push([event.timeStamp, hand]);
     if (drag.samples.length > 12) drag.samples.shift();
@@ -215,10 +208,10 @@
     const axis = ['x', 'y'].find((each) => press.zones[each].length && far[each] > THRESHOLD && far[each] >= far[each === 'x' ? 'y' : 'x'] * 0.8);
     if (!axis) return;
     // Una lista que ya está al final deja pasar el gesto a la que la contiene
-    const canMove = ({ el, size }) => size || (way[axis] > 0 ? el[AXES[axis].at] < maxOf(el, axis) - 1 : el[AXES[axis].at] > 1);
-    const { el, size } = press.zones[axis].find(canMove) || press.zones[axis][0];
+    const canMove = ({ el }) => (way[axis] > 0 ? el[AXES[axis].at] < maxOf(el, axis) - 1 : el[AXES[axis].at] > 1);
+    const { el } = press.zones[axis].find(canMove) || press.zones[axis][0];
     if (!el.isConnected) { press = null; return; }
-    press.drag = { el, axis, size, from: el[AXES[axis].at], hand: axis === 'x' ? event.clientX : event.clientY, samples: [] };
+    press.drag = { el, axis, from: el[AXES[axis].at], hand: axis === 'x' ? event.clientX : event.clientY, samples: [] };
     // Con la captura, lo de debajo deja de reaccionar al ratón mientras se arrastra
     try { el.setPointerCapture(press.id); } catch (_) { /* el botón ya no está abajo */ }
     getSelection()?.removeAllRanges();
@@ -234,7 +227,7 @@
     document.documentElement.classList.remove('is-gliding');
     // Tampoco si ha tirado hacia un lado por el que no había nada que mover
     if (drag || isCaught || isFar) mutedUntil = event.timeStamp + 60;
-    if (!drag || drag.size || event.type === 'pointercancel') return;
+    if (!drag || event.type === 'pointercancel') return;
     const { el, axis } = drag;
     const pos = el[AXES[axis].at];
     const v = isStill() ? 0 : -speedOf(drag.samples, event.timeStamp);

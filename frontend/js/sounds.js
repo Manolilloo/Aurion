@@ -129,7 +129,12 @@ window.AurionSounds = (function () {
       room(out, rate, .08);
     } }
   };
-  const NOTICES = new Set(['finish', 'fail']);
+  // Qué volumen de Ajustes manda en cada uno
+  const CHANNELS = {
+    touch: ['click', 'on', 'off', 'pop', 'drop', 'chord'], move: ['origami', 'tick', 'leaf', 'sweep'],
+    type: ['key'], notice: ['finish', 'fail']
+  };
+  const channelOf = Object.fromEntries(Object.entries(CHANNELS).flatMap(([channel, types]) => types.map(type => [type, channel])));
 
   /** El sonido como muestras, con el final llevado a cero para que no chasquee. */
   function render(type, rate) {
@@ -162,9 +167,11 @@ window.AurionSounds = (function () {
     if (next) window.requestIdleCallback?.(() => { bufferOf(next); prepare(); });
   }
 
-  const isMuted = type => (NOTICES.has(type)
-    ? window.SettingsModule?.getSettings?.()?.notifySound === false
-    : !!window.__aurionMuteAudio);
+  let volumes = { all: 100, touch: 100, move: 100, type: 100, notice: 100 };
+  const setVolumes = next => { volumes = { ...volumes, ...next }; };
+
+  /** El oído no nota la mitad de fuerza como la mitad de volumen: la curva lo compensa. */
+  const gainOf = type => (volumes.all / 100 * volumes[channelOf[type]] / 100) ** 1.5;
 
   /** Sube por la escala y vuelve a bajar: una tira sin fin nunca salta de golpe de aguda a grave. */
   function pitchOf(step) {
@@ -172,10 +179,10 @@ window.AurionSounds = (function () {
     return SCALE[Math.min(at, lap - at)];
   }
 
-  /** Dice si ha sonado. `force` lo hace sonar aunque esté apagado: es el botón de escuchar de Ajustes. */
-  function play(type, force = false, speed = 0) {
+  /** Dice si ha sonado. */
+  function play(type, speed = 0) {
     asked += 1;
-    if (!RECIPES[type] || (!force && isMuted(type))) return false;
+    if (!RECIPES[type] || !gainOf(type)) return false;
     // Al pasar el ratón sin haber tocado nada aún, el navegador guarda los sonidos y los soltaría juntos
     if (type === 'tick' && window.navigator?.userActivation?.hasBeenActive === false) return false;
     const now = performance.now();
@@ -188,14 +195,17 @@ window.AurionSounds = (function () {
     // Ningún toque de madera suena igual que el anterior
     if (speed) source.playbackRate.value = speed;
     else if (type === 'click' || type === 'key') source.playbackRate.value = [1, .965, 1.03, .985][turn++ % 4];
-    source.connect(context.destination);
+    const level = context.createGain();
+    level.gain.value = gainOf(type);
+    source.connect(level);
+    level.connect(context.destination);
     source.start();
     prepare();
     return true;
   }
 
   /** La nota del lugar por el que se pasa: `step` es su puesto en la fila. */
-  const tick = step => play('tick', false, pitchOf(step));
+  const tick = step => play('tick', pitchOf(step));
 
   // ---------------------------------------------------------------- lo que nadie ha pedido
   const BUTTONS = 'button, a[href], summary, select, [role="button"], [role="tab"], [role="option"]';
@@ -227,7 +237,7 @@ window.AurionSounds = (function () {
       const { target } = event;
       if (!event.isTrusted) return;
       if (isText(target)) { ifSilent(() => play('key')); return; }
-      if (target.type !== 'range') return;
+      if (target.type !== 'range' || target.dataset?.ownSound !== undefined) return;
       // Una barra recorre la escala de punta a punta
       const low = Number(target.min || 0), high = Number(target.max || 100);
       const place = Math.round((target.value - low) / (high - low || 1) * (SCALE.length - 1));
@@ -246,7 +256,7 @@ window.AurionSounds = (function () {
   }
   if (window.addEventListener) listen();
 
-  return { play, tick, render, types: Object.keys(RECIPES) };
+  return { play, tick, render, setVolumes, channelOf, types: Object.keys(RECIPES) };
 })();
 
 window.playSynth = window.AurionSounds.play;

@@ -86,8 +86,10 @@ window.SettingsView = (function () {
 
   function paint() {
     const now = Settings.getSettings();
-    check('st-sound', now.soundEffects);
-    check('st-notify', now.notifySound);
+    check('st-tray', now.trayOnMinimize);
+    check('st-discord', now.discordPresence === true);
+    $('st-discord-row').hidden = !window.DiscordCard?.isReady();
+    paintVolumes(now.soundVolumes);
     check('st-perf', now.performanceMode);
     check('st-auto', now.checkUpdatesOnStartup);
     pick('st-conflict', now.fileConflict);
@@ -282,14 +284,72 @@ window.SettingsView = (function () {
   }
 
   /* ---------------------------------------------------------------- sonido */
-  function listen(card, sound) {
-    window.playSynth?.(sound, true);
-    if (isCalm()) return;
-    [...card.querySelectorAll('.st-bars i')].forEach((bar, i) => {
-      const peak = 1.6;
+  // El dibujo de cada mando es el de su sonido, y las barras encendidas, su volumen
+  const VOLUMES = {
+    all: { name: 'Todo', note: 'Manda sobre los de abajo. La música de los openings va aparte.', sample: 'chord', light: 'click', bars: 40, tall: i => .3 + .5 * Math.abs(Math.sin(i * .62) * Math.cos(i * .23)) },
+    touch: { name: 'Botones', note: 'Lo que pulsas, enciendes o quitas.', sample: 'click', bars: 20, tall: i => .16 + .7 * Math.exp(-(((i - 9.5) / 3.6) ** 2)) },
+    move: { name: 'Movimiento', note: 'Pasar tomos, páginas y meses.', sample: 'sweep', bars: 20, tall: i => .2 + .55 * Math.sin(Math.PI * i / 19) },
+    type: { name: 'Escribir', note: 'Cada tecla en los buscadores.', sample: 'key', bars: 20, tall: i => [.62, .2, .3, .2][i % 4] },
+    notice: { name: 'Avisos', note: 'Al terminar las descargas y si alguna falla.', sample: 'finish', bars: 20, tall: i => .2 + Math.floor(i / 5) * .2 }
+  };
+  const cards = {};
+  const heard = {};    // el volumen al que se vuelve al quitar el silencio
+  let volumes = {}, playedAt = 0;
+
+  function drawVolumes() {
+    for (const [key, { name, note, bars, tall }] of Object.entries(VOLUMES)) {
+      const card = document.createElement('section');
+      card.className = `st-vol is-${key}`;
+      card.innerHTML = `<header><h3>${name}</h3><button type="button"></button></header>
+        <div class="st-wave" style="--count:${bars}"><input type="range" min="0" max="100" step="5" data-own-sound aria-label="Volumen: ${name}"></div><p class="st-note">${note}</p>`;
+      const wave = card.querySelector('.st-wave'), input = card.querySelector('input'), number = card.querySelector('button');
+      wave.prepend(...Array.from({ length: bars }, (_, i) => {
+        const bar = document.createElement('i');
+        bar.style.cssText = `--n:${i};--tall:${tall(i).toFixed(3)}`;
+        return bar;
+      }));
+      input.addEventListener('input', () => {
+        paintVolumes({ ...volumes, [key]: Number(input.value) });
+        window.AurionSounds.setVolumes(volumes);
+        // Mientras se arrastra se va oyendo, sin atropellarse. El aviso es largo: suena al soltar
+        if (key === 'notice' || performance.now() - playedAt < 170) return;
+        playedAt = performance.now();
+        window.playSynth?.(VOLUMES[key].light || VOLUMES[key].sample);
+      });
+      input.addEventListener('change', () => { Settings.saveSettings({ soundVolumes: volumes }); hear(key); });
+      number.addEventListener('click', () => {
+        if (volumes[key]) heard[key] = volumes[key];
+        paintVolumes({ ...volumes, [key]: volumes[key] ? 0 : heard[key] || Settings.VOLUMES[key] });
+        Settings.saveSettings({ soundVolumes: volumes });
+        hear(key);
+      });
+      cards[key] = { card, input, number };
+      $('st-page-hear').append(card);
+    }
+  }
+
+  function paintVolumes(next) {
+    volumes = next;
+    for (const [key, { card, input, number }] of Object.entries(cards)) {
+      const value = volumes[key], text = value ? `${value} %` : 'Silencio';
+      card.style.setProperty('--p', value / 100);
+      card.classList.toggle('is-quiet', key !== 'all' && !volumes.all);
+      input.value = value;
+      input.setAttribute('aria-valuetext', text);
+      number.textContent = text;
+      number.setAttribute('aria-label', `${VOLUMES[key].name}: ${text}. ${value ? 'Silenciar' : 'Volver a oírlo'}`);
+      number.title = value ? 'Silenciar' : 'Volver a oírlo';
+    }
+  }
+
+  /** Suena al volumen elegido y las barras dan un salto. */
+  function hear(key) {
+    const { sample } = VOLUMES[key];
+    if (!window.playSynth?.(sample) || isCalm()) return;
+    cards[key].card.querySelectorAll('.st-wave i').forEach((bar, i, all) => {
       bar.getAnimations().forEach(animation => animation.cancel());
-      bar.animate([{ transform: 'scaleY(1)' }, { transform: `scaleY(${peak})`, offset: .22 }, { transform: 'scaleY(1)' }],
-        { duration: sound === 'finish' ? 520 : 300, delay: sound === 'finish' ? (i >> 2) * 120 : Math.abs(i - 7.5) * 14, easing: 'ease-out' });
+      bar.animate([{ transform: 'scaleY(1)' }, { transform: 'scaleY(1.35)', offset: .22 }, { transform: 'scaleY(1)' }],
+        { duration: sample === 'finish' ? 520 : 300, delay: sample === 'finish' ? Math.floor(i / 5) * 120 : Math.abs(i - all.length / 2) * 9, easing: 'ease-out' });
     });
   }
 
@@ -348,8 +408,8 @@ window.SettingsView = (function () {
       'st-glow': value => Settings.saveSettings({ glowIntensity: value })
     };
     const switches = {
-      'st-sound': isOn => { Settings.saveSettings({ soundEffects: isOn }); if (isOn) listen($('st-card-sound'), 'chord'); },
-      'st-notify': isOn => { Settings.saveSettings({ notifySound: isOn }); if (isOn) listen($('st-card-notify'), 'finish'); },
+      'st-tray': isOn => Settings.saveSettings({ trayOnMinimize: isOn }),
+      'st-discord': isOn => window.DiscordCard.share(isOn),
       'st-perf': isOn => { Settings.saveSettings({ performanceMode: isOn }); hold(); },
       'st-auto': isOn => Settings.saveSettings({ checkUpdatesOnStartup: isOn })
     };
@@ -375,9 +435,6 @@ window.SettingsView = (function () {
       bindDrag(tile);
     }
     $('st-swap').addEventListener('click', () => swapSections());
-
-    $('st-hear-sound').addEventListener('click', () => listen($('st-card-sound'), 'chord'));
-    $('st-hear-notify').addEventListener('click', () => listen($('st-card-notify'), 'finish'));
 
     $('st-extension').addEventListener('click', event => { close(); window.openExtensionModal?.(event); });
     $('st-log').addEventListener('click', event => run(event.currentTarget, 'open_download_diagnostics', isOpened => (isOpened ? 'Abierto' : 'No se pudo')));
@@ -409,9 +466,7 @@ window.SettingsView = (function () {
     doors = [...panel.querySelectorAll('.st-door')];
     spines = doors.map(door => door.querySelector('.st-spine'));
     drawLines();
-    // El dibujo en reposo ya es el del sonido: un golpe, o cuatro notas que suben
-    fill('#st-hear-sound', 16, (bar, i) => bar.style.setProperty('--tall', (.14 + .42 * Math.exp(-(((i - 7.5) / 3.4) ** 2))).toFixed(3)));
-    fill('#st-hear-notify', 16, (bar, i) => bar.style.setProperty('--tall', (.16 + (i >> 2) * .13).toFixed(3)));
+    drawVolumes();
     fill('.st-disk', 100, (cell, i) => cell.style.setProperty('--n', i));
     flow = $('st-flow').animate([{ transform: 'translateX(0)' }, { transform: 'translateX(56px)' }], { duration: 1000, iterations: Infinity });
     flow.pause();

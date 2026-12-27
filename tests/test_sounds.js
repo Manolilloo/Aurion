@@ -8,18 +8,23 @@ const SOURCE = fs.readFileSync(path.join(__dirname, "../frontend/js/sounds.js"),
 const LIGHT = ["tick", "key", "leaf", "sweep"]; // acompañan un gesto: van por debajo de los demás
 const TYPES = ["click", "origami", "chord", "finish", "on", "off", "drop", "pop", "fail", ...LIGHT];
 
-function load({ settings = {}, isMuted = false } = {}) {
+function load(volumes = {}) {
   const played = [];
   const clock = { now: 1000 };
   class AudioContext {
     constructor() { this.sampleRate = 8000; this.state = "running"; }
     createBuffer(_channels, length, rate) { return { length, rate, copyToChannel() {} }; }
+    createGain() { return { gain: { value: 1 }, connect() {} }; }
     createBufferSource() {
-      return { playbackRate: { value: 1 }, connect() {}, start() { played.push({ seconds: this.buffer.length / this.buffer.rate, speed: this.playbackRate.value }); } };
+      return {
+        playbackRate: { value: 1 }, connect(level) { this.level = level; },
+        start() { played.push({ seconds: this.buffer.length / this.buffer.rate, speed: this.playbackRate.value, gain: this.level.gain.value }); }
+      };
     }
   }
-  const window = { __aurionMuteAudio: isMuted, SettingsModule: { getSettings: () => settings } };
+  const window = {};
   vm.runInContext(SOURCE, vm.createContext({ window, AudioContext, performance: { now: () => clock.now } }));
+  window.AurionSounds.setVolumes(volumes);
   return { window, played, clock, sounds: window.AurionSounds };
 }
 
@@ -71,19 +76,25 @@ test("the end of a download is four rising notes in tune", () => {
   });
 });
 
-test("each switch silences its own sounds and the listen button always plays", () => {
-  const quiet = load({ isMuted: true });
-  TYPES.forEach((type) => quiet.window.playSynth(type));
-  assert.equal(quiet.played.length, 2); // solo los avisos de descarga: terminada y fallida
-  quiet.clock.now += 1000;
-  quiet.window.playSynth("chord", true);
-  assert.equal(quiet.played.length, 3);
+test("each volume rules its own sounds, and the general one rules them all", () => {
+  const only = load({ touch: 0, move: 0, type: 0 });
+  TYPES.forEach((type) => only.window.playSynth(type));
+  assert.equal(only.played.length, 2); // solo los avisos de descarga: terminada y fallida
 
-  const noNotice = load({ settings: { notifySound: false } });
+  const noNotice = load({ notice: 0 });
   noNotice.window.onBatchFinished();
   noNotice.window.playSynth("fail");
   noNotice.window.playSynth("click");
   assert.equal(noNotice.played.length, 1);
+
+  const silent = load({ all: 0 });
+  TYPES.forEach((type) => assert.equal(silent.window.playSynth(type), false));
+
+  const { window, played, sounds } = load({ all: 80, move: 60 });
+  TYPES.forEach((type) => { assert.ok(sounds.channelOf[type], type); window.playSynth(type); });
+  const gainOf = (type) => played[TYPES.indexOf(type)].gain;
+  assert.ok(gainOf("tick") < gainOf("click") / 2 && gainOf("tick") > 0);
+  assert.ok(played.every(({ gain }) => gain > 0 && gain <= 1));
 });
 
 test("one press never sounds twice, and repeated clicks vary a little", () => {
@@ -112,6 +123,7 @@ function room() {
   class AudioContext {
     constructor() { this.sampleRate = 8000; this.state = "running"; }
     createBuffer(_channels, length) { return { length, copyToChannel(samples) { this.samples = samples; } }; }
+    createGain() { return { gain: { value: 1 }, connect() {} }; }
     createBufferSource() { return { playbackRate: { value: 1 }, connect() {}, start() { heard.push(nameOf(this.buffer.samples)); } }; }
   }
   const document = { activeElement: null };

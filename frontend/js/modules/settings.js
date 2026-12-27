@@ -6,11 +6,15 @@ window.SettingsModule = (function () {
   const STORE = 'aurion_user_settings';
   // Nombre aquí -> nombre en config.json
   const KEYS = {
+    soundVolumes: 'sound_volumes', trayOnMinimize: 'tray_on_minimize', discordPresence: 'discord_presence',
     soundEffects: 'sound_effects', notifySound: 'notify_sound', performanceMode: 'perf_mode', checkUpdatesOnStartup: 'check_updates',
     accentTheme: 'accent_theme', glowIntensity: 'glow_intensity', speedLimit: 'speed_limit', fileConflict: 'file_conflict',
     ariaConnections: 'aria_connections', sectionsOrder: 'sections_order', sectionsVisibility: 'sections_visibility'
   };
+  /** Tanto por ciento. `all` manda sobre los demás; `notice` son los avisos de descarga. */
+  const VOLUMES = { all: 80, touch: 100, move: 60, type: 60, notice: 100 };
   const DEFAULTS = {
+    soundVolumes: null, trayOnMinimize: true, discordPresence: null,   // null: aún no se le ha preguntado
     soundEffects: true, notifySound: true, performanceMode: false, checkUpdatesOnStartup: true,
     accentTheme: 'dynamic', glowIntensity: 'normal', speedLimit: '0', fileConflict: 'rename', ariaConnections: '16',
     sectionsOrder: ['anime', 'youtube'], sectionsVisibility: { anime: true, youtube: true }
@@ -32,9 +36,24 @@ window.SettingsModule = (function () {
     next.sectionsOrder = [...new Set([...order, ...known])];
     next.sectionsVisibility = Object.fromEntries(known.map(name => [name, next.sectionsVisibility?.[name] !== false]));
     if (!known.some(name => next.sectionsVisibility[name])) next.sectionsVisibility.anime = true;
+    next.soundVolumes = cleanVolumes(next);
+    // Los dos interruptores que había hasta la 2.12: el motor de descargas y una versión anterior los siguen leyendo
+    const { all, touch, move, type, notice } = next.soundVolumes;
+    next.soundEffects = all > 0 && touch + move + type > 0;
+    next.notifySound = all > 0 && notice > 0;
     next.speedLimit = String(next.speedLimit);
     next.ariaConnections = String(next.ariaConnections);
     return next;
+  }
+
+  /** Quien tenía apagado un interruptor empieza con esos sonidos a cero. */
+  function cleanVolumes({ soundVolumes, soundEffects, notifySound }) {
+    const old = { touch: soundEffects, move: soundEffects, type: soundEffects, notice: notifySound };
+    return Object.fromEntries(Object.entries(VOLUMES).map(([name, usual]) => {
+      const value = soundVolumes?.[name];
+      if (typeof value === 'number' && value >= 0 && value <= 100) return [name, Math.round(value)];
+      return [name, !soundVolumes && old[name] === false ? 0 : usual];
+    }));
   }
 
   function loadSettings(saved = null) {
@@ -54,7 +73,7 @@ window.SettingsModule = (function () {
   }
 
   function apply() {
-    window.__aurionMuteAudio = !current.soundEffects;
+    window.AurionSounds?.setVolumes(current.soundVolumes);
     document.body.classList.toggle('perf-mode-active', !!current.performanceMode);
     document.documentElement.style.setProperty('--ambient-opacity', GLOW[current.glowIntensity] || GLOW.normal);
 
@@ -81,5 +100,5 @@ window.SettingsModule = (function () {
     if (palette?.accent1 && !fixedTone() && window.currentMode === 'anime') window.applyDynamicPalette(palette.accent1, palette.accent2);
   }
 
-  return { TONES, loadSettings, saveSettings, fixedTone, getSettings: () => structuredClone(current) };
+  return { TONES, VOLUMES, loadSettings, saveSettings, fixedTone, getSettings: () => structuredClone(current) };
 })();

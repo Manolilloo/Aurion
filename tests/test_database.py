@@ -33,6 +33,19 @@ class DatabaseTests(unittest.TestCase):
         self.assertEqual(result["stats"]["total_count"], 1)
         self.assertEqual(result["stats"]["total_bytes"], 123456)
 
+    def test_remembers_which_anime_each_file_and_series_is(self):
+        path = os.path.join(self.temp_dir.name, "NARUTO - T2 Ep 60.mkv")
+        self.assertIsNone(self.db.get_episode_tag(path))
+        self.db.tag_episode(path, 1, 1, 1)
+        self.db.tag_episode(path.upper() if os.name == "nt" else path, 20, 2, 60)
+        self.assertEqual(self.db.get_episode_tag(path), {"anime_id": 20, "season": 2, "episode": 60})
+        self.assertIsNone(self.db.get_show("naruto|2"))
+        self.db.set_show("naruto|2", {"id": 20, "title": "Ñ"})
+        self.assertEqual(self.db.get_show("naruto|2"), {"id": 20, "title": "Ñ"})
+        self.assertIsNone(self.db.get_translation("Hello"))
+        self.db.save_translation("Hello", "Hola, ñu")
+        self.assertEqual(self.db.get_translation("Hello"), "Hola, ñu")
+
     def test_filters_history(self):
         self.db.log_download("Anime One", "anime", "720p", 100, "a.mkv")
         self.db.log_download("Video One", "youtube", "1080p", 200, "b.mp4")

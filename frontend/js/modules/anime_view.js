@@ -1266,6 +1266,7 @@ window.AnimeView = (function () {
   // ---------------------------------------------------------------- opciones
   function toggleOptions(open, restoreFocus) {
     const next = open ?? el.sheet.inert;
+    if (next) window.DiscordCard.close({ isSilent: true });
     if (next === el.sheet.inert) window.playSynth?.(next ? 'sweep' : 'origami');
     el.sheet.inert = !next;
     el.sheet.classList.toggle('is-open', next);
@@ -1710,6 +1711,7 @@ window.AnimeView = (function () {
     else if (Calendar.isOpen()) Calendar.close({ restoreFocus: true });
     else if (Saga.isOpen()) Saga.close(true);
     else if (isSearching()) { window.playSynth?.('origami'); closeResults(); el.q.focus(); }
+    else if (window.DiscordCard.isOpen()) window.DiscordCard.close({ restoreFocus: true });
     else if (!el.sheet.inert) toggleOptions(false, true);
     else window.AnimeGuide.stop();
   }
@@ -1835,6 +1837,7 @@ window.AnimeView = (function () {
       openDiscover: viaKeyboard => Discover.open($('an-door-discover'), viaKeyboard),
       openCalendar: viaKeyboard => Calendar.open($('an-door-calendar'), viaKeyboard)
     };
+    window.DiscordCard.init({ beforeOpen: () => { closePop(); toggleOptions(false); } });
     Discover.init(pageHooks);
     Calendar.init(pageHooks);
     [['an-door-discover', Discover], ['an-door-calendar', Calendar]].forEach(([id, page]) => $(id).addEventListener('click', event => {

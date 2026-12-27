@@ -55,9 +55,8 @@ window.AnimeOptions = (function () {
       : `${data.simul === '1' ? '1 episodio a la vez' : `${data.simul} episodios a la vez`}, cada uno en ${data.threads} trozos`);
 
     const name = safeName(data.title || 'Serie');
-    const season = String(data.season).padStart(2, '0');
     set($('an-tree-folder'), data.single ? name : `${name} › Temporada ${data.season}`);
-    set($('an-tree-file'), `${name} - S${season}E01`);
+    set($('an-tree-file'), data.single ? `${name} - Ep 1` : `${name} - T${data.season} Ep 1`);
     set($('an-tree-ext'), `.${data.fmt}`);
     $('an-tree').classList.toggle('has-cover', data.saveCover);
 

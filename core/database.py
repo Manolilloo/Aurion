@@ -1,3 +1,4 @@
+import json
 import os
 import sqlite3
 
@@ -42,6 +43,14 @@ class AurionDatabase:
                             created_at TEXT NOT NULL
                         )
                     """)
+                    # De qué anime es cada archivo bajado, y qué anime es cada serie de la carpeta
+                    conn.execute("""
+                        CREATE TABLE IF NOT EXISTS episode_files (
+                            path TEXT PRIMARY KEY, anime_id INTEGER NOT NULL, season INTEGER, episode INTEGER
+                        )
+                    """)
+                    conn.execute("CREATE TABLE IF NOT EXISTS known_shows (name TEXT PRIMARY KEY, card TEXT NOT NULL)")
+                    conn.execute("CREATE TABLE IF NOT EXISTS translations (source TEXT PRIMARY KEY, spanish TEXT NOT NULL)")
                     conn.execute("CREATE INDEX IF NOT EXISTS idx_mode ON download_history(mode)")
                     conn.execute("CREATE INDEX IF NOT EXISTS idx_created ON download_history(created_at DESC)")
                     conn.execute("PRAGMA journal_mode = WAL")
@@ -137,6 +146,46 @@ class AurionDatabase:
             except Exception as e:
                 print(f"[Database] Error consultando historial: {e}")
                 return {"items": [], "stats": {"total_count": 0, "total_bytes": 0, "anime_count": 0, "yt_count": 0}}
+
+    # ---------------------------------------------------------------- qué anime es cada archivo
+    def _run(self, query, params=()):
+        """Las filas de una consulta, o None si la base de datos no contesta."""
+        with self._lock:
+            try:
+                with closing(self._get_conn()) as conn, conn:
+                    return conn.execute(query, params).fetchall()
+            except sqlite3.Error as exc:
+                print(f"[Database] {exc}")
+                return None
+
+    def tag_episode(self, file_path, anime_id, season, episode):
+        return self._run(
+            "INSERT OR REPLACE INTO episode_files (path, anime_id, season, episode) VALUES (?, ?, ?, ?)",
+            (os.path.normcase(os.path.abspath(file_path)), anime_id, season, episode),
+        ) is not None
+
+    def get_episode_tag(self, file_path):
+        """{anime_id, season, episode} de un archivo bajado con Aurion, o None."""
+        rows = self._run("SELECT anime_id, season, episode FROM episode_files WHERE path = ?", (os.path.normcase(os.path.abspath(file_path)),))
+        return dict(rows[0]) if rows else None
+
+    def get_show(self, name):
+        rows = self._run("SELECT card FROM known_shows WHERE name = ?", (name,))
+        try:
+            card = json.loads(rows[0]["card"]) if rows else None
+        except ValueError:
+            return None
+        return card if isinstance(card, dict) else None
+
+    def set_show(self, name, card):
+        return self._run("INSERT OR REPLACE INTO known_shows (name, card) VALUES (?, ?)", (name, json.dumps(card, ensure_ascii=False))) is not None
+
+    def get_translation(self, source):
+        rows = self._run("SELECT spanish FROM translations WHERE source = ?", (source,))
+        return rows[0]["spanish"] if rows else None
+
+    def save_translation(self, source, spanish):
+        return self._run("INSERT OR REPLACE INTO translations (source, spanish) VALUES (?, ?)", (source, spanish)) is not None
 
     def get_known_resolutions(self):
         """Calidad anotada de cada descarga, por (ruta, tamaño) del archivo."""

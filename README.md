@@ -25,6 +25,7 @@ Buscas una serie y sus temporadas salen en fila, de la primera a la última. Al 
 
 - **Tomo.** Ábrelo, elige en qué web ver los episodios y ve mandándolos a la cola.
 - **Estantería.** Enseña los episodios que hay de verdad en tu carpeta, no una lista aparte.
+- **En tu perfil de Discord.** Si quieres, enseña qué anime estás viendo, con su portada, su temporada y su episodio. Solo mira los vídeos de tu carpeta.
 - **Archivos en su sitio.** Cada episodio va a la carpeta de su serie y su temporada, aunque mezcles enlaces de varias.
 - **MKV o MP4.** El MKV puede llevar varios audios y subtítulos.
 
@@ -105,6 +106,7 @@ Aurion no tiene cuentas ni envía estadísticas. Tus preferencias y tu historial
 - **Lo que detecta la extensión** solo se lo manda a Aurion, dentro de tu propio ordenador.
 - **Aurion consulta** AniList y AnimeThemes para las fichas y la música, ani.zip para repartir en temporadas las series largas y para las escenas del tomo, YouTube para los vídeos y GitHub para las actualizaciones. Para recomendarte series, busca en AniList los títulos que tienes en tu carpeta.
 - **La sesión de YouTube es opcional** y viene apagada. Si la activas, se guarda cifrada con tu usuario de Windows.
+- **Discord** solo recibe el anime, la temporada, el episodio con su imagen y su sinopsis, y el minuto, y solo si lo enciendes. La sinopsis la traduce [MyMemory](https://mymemory.translated.net/), que solo recibe ese texto público. Los demás vídeos de tu equipo ni se miran.
 - **Al desinstalar** se borra esa sesión y se conservan las preferencias y el historial. Para quitarlo todo, borra también la carpeta.
 
 <br>

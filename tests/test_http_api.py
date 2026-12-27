@@ -173,7 +173,10 @@ class HttpApiTests(unittest.TestCase):
         connection.putheader("Content-Type", "application/json")
         connection.putheader("Content-Length", "1000")
         connection.endheaders(b"{")
-        workers = [t for t in threading.enumerate() if "process_request_thread" in t.name]
+        started = time.monotonic()
+        workers = []
+        while not workers and time.monotonic() - started < 2:     # con el equipo cargado, el hilo tarda en arrancar
+            workers = [t for t in threading.enumerate() if "process_request_thread" in t.name]
         self.assertTrue(workers)
 
         started = time.monotonic()

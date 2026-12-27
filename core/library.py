@@ -22,7 +22,10 @@ _SEASON_IN_TITLE = re.compile(
 _EXTRAS_DIR = re.compile(
     r"^(?:extras?|bonus|specials?|especial(?:es)?|ovas?|onas?|movies?|pel[ií]culas?|nc(?:op|ed)?s?)$", re.IGNORECASE
 )
-_AURION_NAME = re.compile(r"^(?P<series>.+?)\s+-\s+Ep\s+(?P<episode>\d{1,4}(?:\.\d)?)\b", re.IGNORECASE)
+# «NARUTO - T2 Ep 60», y sin temporada hasta la 2.12
+_AURION_NAME = re.compile(
+    r"^(?P<series>.+?)\s+-\s+(?:T(?P<season>\d{1,3})\s+)?Ep\s+(?P<episode>\d{1,4}(?:\.\d)?)\b", re.IGNORECASE
+)
 _TECHNICAL = re.compile(
     r"\b(?:\d{3,4}[pi]|\d{3,4}x\d{3,4}|[248]k|[xh]\.?26[45]|hevc|avc|av1|(?:8|10)[ -]?bits?|aac|flac|opus|e?ac3|dts"
     r"|\d\.\d(?=ch\b)|blu-?ray|bd(?:rip)?|web-?(?:dl|rip)|dvd(?:rip)?|(?:19|20)\d{2})\b",
@@ -66,7 +69,8 @@ def parse_file_name(stem):
     stem = re.sub(r"\s\(\d{1,2}\)$", "", stem.strip())
     own = _AURION_NAME.match(stem)
     if own:
-        return {"series": own["series"].strip(), "season": None, "episode": _number(own["episode"]), "own": True}
+        season = int(own["season"]) if own["season"] else None
+        return {"series": own["series"].strip(), "season": season, "episode": _number(own["episode"]), "own": True}
 
     if re.fullmatch(r"\d{1,4}(?:\.\d)?", stem):
         return {"series": "", "season": None, "episode": _number(stem), "own": False}
@@ -125,6 +129,36 @@ def _walk_videos(root):
             continue
 
 
+def _describe(folders, stem, parsed, root_name, own_names=()):
+    """{series, season, episode} de un archivo: manda la carpeta y, si calla, el nombre."""
+    folder_series, folder_season = describe_location(folders, root_name)
+    if parsed["own"]:
+        series = parsed["series"]
+    elif len(own_names) == 1:
+        series = next(iter(own_names))
+    else:
+        series = folder_series or parsed["series"] or root_name
+    # Una película se llama como su carpeta: el número final es parte del título
+    is_whole_title = not parsed["own"] and _clean_name(stem).casefold() == folder_series.casefold()
+    season = folder_season or parsed["season"] or _first_group(_SEASON_IN_TITLE.search(series)) or 1
+    return {"series": series, "season": season, "episode": None if is_whole_title else parsed["episode"]}
+
+
+def describe_file(root, path):
+    """Lo mismo que `scan_library` dice de un archivo, sin recorrer la carpeta. None si no es un vídeo de dentro."""
+    root, path = os.path.abspath(root), os.path.abspath(path)
+    stem, extension = os.path.splitext(os.path.basename(path))
+    try:
+        inside = os.path.commonpath([os.path.normcase(root), os.path.normcase(path)]) == os.path.normcase(root)
+    except ValueError:  # otro disco
+        return None
+    if not inside or extension.lower() not in VIDEO_EXTENSIONS:
+        return None
+    folders = tuple(os.path.relpath(path, root).split(os.sep)[:-1])
+    parsed = parse_file_name(stem)
+    return {**_describe(folders, stem, parsed, os.path.basename(root) or root), "own": parsed["own"]}
+
+
 def scan_library(root, known_resolutions=None):
     """Episodios presentes en `root`.
 
@@ -153,25 +187,8 @@ def scan_library(root, known_resolutions=None):
             own_series.setdefault(folders, set()).add(parsed["series"])
 
     for path, folders, stem, info, parsed in found:
-        folder_series, folder_season = describe_location(folders, root_name)
-        if parsed["own"]:
-            series = parsed["series"]
-        elif len(own_series.get(folders, ())) == 1:
-            series = next(iter(own_series[folders]))
-        else:
-            series = folder_series or parsed["series"] or root_name
-        # Una película se llama como su carpeta: el número final es parte del título
-        is_whole_title = not parsed["own"] and _clean_name(stem).casefold() == folder_series.casefold()
-        season = (
-            folder_season
-            or parsed["season"]
-            or _first_group(_SEASON_IN_TITLE.search(series))
-            or 1
-        )
         result["items"].append({
-            "series": series,
-            "season": season,
-            "episode": None if is_whole_title else parsed["episode"],
+            **_describe(folders, stem, parsed, root_name, own_series.get(folders, ())),
             "title": stem,
             "file_path": path,
             "size_bytes": info.st_size,

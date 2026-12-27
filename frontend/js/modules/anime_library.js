@@ -37,7 +37,7 @@
   /** "DEATH NOTE - Ep 17" -> { series: "DEATH NOTE", episode: 17 } */
   function parseTaskTitle(title) {
     const text = String(title || '').trim();
-    const match = text.match(/^(.*?)\s+-\s+Ep\s+(\d+)\b/i);
+    const match = text.match(/^(.*?)\s+-\s+(?:T\d{1,3}\s+)?Ep\s+(\d+)\b/i);
     if (!match || !match[1]) return { series: text || 'Sin título', episode: null };
     return { series: match[1].trim(), episode: parseInt(match[2], 10) };
   }

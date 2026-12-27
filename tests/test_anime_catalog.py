@@ -1,6 +1,6 @@
 import unittest
 
-from core.anime_catalog import AnimeCatalog, read_season
+from core.anime_catalog import AnimeCatalog, read_description, read_season
 
 
 def anime(node_id, title, year, fmt="TV", links=(), episodes=12, **more):
@@ -130,6 +130,21 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual([e["id"] for e in catalog.collection(1)["entries"]], [1, 2])
         self.assertEqual(api.calls, calls)
         self.assertIsNone(catalog.collection(77))
+
+
+class CardTests(unittest.TestCase):
+    def test_the_card_has_what_discord_shows(self):
+        api = FakeAniList(anime(1, "Koori", 2026, genres=["Drama"], seasonYear=2026, studios={"nodes": [{"name": "Studio KAI"}]}), anime(2, "Pelada", 2020), found=[])
+        catalog = AnimeCatalog(api)
+        card = catalog.card(1)
+        self.assertEqual((card["score"], card["genres"], card["studio"], card["year"], card["adult"]), (80, ["Drama"], "Studio KAI", 2026, False))
+        self.assertEqual((catalog.card(2)["genres"], catalog.card(2)["studio"]), ([], ""))
+        self.assertIsNone(catalog.card(3))
+
+    def test_the_description_has_no_tags_spoilers_or_credits(self):
+        text = "Koyuki is <i>alone</i>.<br><br>\n~!She dies!~ Then __Minato__ comes &amp; stays.\n<br>(Source: Margaret, translated)"
+        self.assertEqual(read_description(text), "Koyuki is alone. Then Minato comes & stays.")
+        self.assertEqual(read_description(None), "")
 
 
 if __name__ == "__main__":

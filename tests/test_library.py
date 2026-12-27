@@ -7,13 +7,15 @@ from unittest import mock
 from core import bridge as bridge_module
 from core.bridge import AurionBridge
 from core.database import AurionDatabase
-from core.library import parse_file_name, scan_library
+from core.downloader import AurionDownloader
+from core.library import describe_file, parse_file_name, scan_library
 
 
 class FileNameTests(unittest.TestCase):
     def test_series_season_and_episode_come_from_common_names(self):
         cases = {
             "Koori no Jouheki - Ep 3": ("Koori no Jouheki", None, 3),
+            "NARUTO - T2 Ep 60": ("NARUTO", 2, 60),
             "Koori no Jouheki - Ep 3 (1)": ("Koori no Jouheki", None, 3),
             "[SubsPlease] Sousou no Frieren - 05v2 (1080p) [A1B2]": ("Sousou no Frieren", None, 5),
             "[Erai-raws] 86 - Eighty Six - 11 [1080p][HEVC]": ("86 - Eighty Six", None, 11),
@@ -135,6 +137,32 @@ class WindowStateTests(unittest.TestCase):
             for is_minimized in (True, True, False, False):
                 bridge._on_minimized(is_minimized)
         self.assertEqual([call.args[1] for call in save.call_args_list], [True, False])
+
+
+class DescribeFileTests(unittest.TestCase):
+    def test_one_file_says_the_same_as_the_whole_folder(self):
+        with tempfile.TemporaryDirectory() as root:
+            for parts in (("NARUTO", "Temporada 2", "NARUTO - T2 Ep 60.mkv"), ("Mob Psycho 100", "Mob Psycho 100 S02E03.mp4"), ("Akira", "Akira.mkv")):
+                path = os.path.join(root, *parts)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "wb") as file:
+                    file.write(b"x" * 5000)
+            items = scan_library(root)["items"]
+            self.assertEqual(len(items), 3)
+            for item in items:
+                found = describe_file(root, item["file_path"])
+                self.assertEqual([found[key] for key in ("series", "season", "episode")], [item[key] for key in ("series", "season", "episode")])
+            self.assertIsNone(describe_file(root, os.path.join(root, "notas.txt")))
+            self.assertIsNone(describe_file(os.path.join(root, "NARUTO"), items[0]["file_path"].replace("NARUTO", "Otra")))
+            self.assertIsNone(describe_file(root, os.path.join(root, "..", "fuera.mkv")))
+
+    def test_the_new_name_carries_the_season_and_is_read_back(self):
+        name = AurionDownloader._episode_file_name
+        self.assertEqual(name("NARUTO - Ep 60", {"season_num": 2}), "NARUTO - T2 Ep 60")
+        self.assertEqual(name("NARUTO - Ep 60", {"season_num": "x"}), "NARUTO - T1 Ep 60")
+        self.assertEqual(name("Bleach - Ep 1", {"season_num": 1, "is_single_season": True}), "Bleach - Ep 1")
+        self.assertEqual(name("Akira", {"season_num": 1}), "Akira")
+        self.assertEqual(parse_file_name("NARUTO - T2 Ep 60")["season"], 2)
 
 
 if __name__ == "__main__":

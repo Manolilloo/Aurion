@@ -1,5 +1,108 @@
 [
 {
+  "version": "2.13.11",
+  "date": "2026-12-27",
+  "title": "Tu tarjeta de Discord, simple y al grano.",
+  "items": [
+    {
+      "kind": "better",
+      "title": "Temporada y episodio, cada uno en su línea",
+      "text": "Arriba la temporada y debajo por dónde vas: «Episodio 7 / 14»."
+    },
+    {
+      "kind": "new",
+      "title": "La pausa, con su minuto",
+      "text": "Si paras el episodio, pone «⏸ En pausa» y la barra se queda quieta en su minuto y segundo."
+    },
+    {
+      "kind": "better",
+      "title": "Al cerrar, se queda junto al reloj",
+      "text": "Las descargas y Discord siguen. Para salir del todo, clic derecho en el icono y «Salir». Se cambia en Ajustes."
+    },
+    {
+      "kind": "new",
+      "title": "La sinopsis, en español",
+      "text": "Sale al pasar el ratón por la imagen. Si no hay una del capítulo, la del anime."
+    },
+    {
+      "kind": "fixed",
+      "title": "«Abrir carpeta» va a su sitio",
+      "text": "Con espacios en la ruta acababa en Documentos. Ahora abre la carpeta del episodio con él marcado."
+    },
+    {
+      "kind": "fixed",
+      "title": "Instalar una versión ya no cierra el reproductor",
+      "text": "mpv usaba sin querer un archivo de Aurion, y al actualizar podía cerrarse o quedarse colgado."
+    }
+  ]
+},
+{
+  "version": "2.13.2",
+  "date": "2026-12-27",
+  "title": "La imagen de Discord también cambia.",
+  "items": [
+    {
+      "kind": "new",
+      "title": "Portada y escena, por turnos",
+      "text": "Alterna la portada y la escena del episodio. En la pestaña de Discord puedes dejar solo una."
+    }
+  ]
+},
+{
+  "version": "2.13.1",
+  "date": "2026-12-26",
+  "title": "Tu tarjeta de Discord, más completa.",
+  "items": [
+    {
+      "kind": "new",
+      "title": "El total de episodios",
+      "text": "Al lado del que estás viendo, para saber cuánto queda de la temporada."
+    },
+    {
+      "kind": "new",
+      "title": "La escena del episodio",
+      "text": "Elige en la pestaña de Discord si sale la portada o una imagen del capítulo que estás viendo."
+    },
+    {
+      "kind": "better",
+      "title": "La pausa, bien",
+      "text": "La barra se queda en su minuto en vez de empezar a contar desde cero."
+    }
+  ]
+},
+{
+  "version": "2.13.0",
+  "date": "2026-12-26",
+  "title": "Enseña lo que ves, y baja el volumen.",
+  "items": [
+    {
+      "kind": "new",
+      "title": "Lo que ves, en Discord",
+      "text": "Abre un episodio de tu carpeta y tu perfil enseña el anime, la temporada y su portada. Te pregunta antes, y se apaga cuando quieras."
+    },
+    {
+      "kind": "new",
+      "title": "Aurion, junto al reloj",
+      "text": "Al minimizar se esconde al lado del reloj y las descargas siguen. Si prefieres la barra de tareas, cámbialo en Ajustes."
+    },
+    {
+      "kind": "new",
+      "title": "Un volumen para cada sonido",
+      "text": "Botones, movimiento, escritura y avisos, y uno que manda sobre todos. Están en Ajustes, Sonido."
+    },
+    {
+      "kind": "better",
+      "title": "Un calendario más tranquilo",
+      "text": "Ya no cambia de mes al arrastrar, y si pasas varios deprisa solo pide el último."
+    },
+    {
+      "kind": "better",
+      "title": "La temporada, en el nombre",
+      "text": "Los episodios nuevos se guardan como «NARUTO - T2 Ep 60». Los que ya tienes se siguen reconociendo."
+    }
+  ]
+},
+{
   "version": "2.12.1",
   "date": "2026-12-26",
   "title": "Más sitio para el tomo.",
