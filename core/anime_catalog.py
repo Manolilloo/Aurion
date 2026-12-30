@@ -70,7 +70,8 @@ def read_season(title):
 def _words(text):
     plain = unicodedata.normalize("NFD", str(text or "").lower())
     plain = "".join(c for c in plain if not unicodedata.combining(c))
-    return [word for word in re.findall(r"\w+", plain) if word not in {"the", "a", "no"}]
+    # El guion bajo separa: Windows no admite «86: Eighty Six» y la carpeta se llama «86_ Eighty Six»
+    return [word for word in re.findall(r"[^\W_]+", plain) if word not in {"the", "a", "no"}]
 
 
 def _names(node):

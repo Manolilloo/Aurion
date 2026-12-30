@@ -13,13 +13,13 @@ def theme(kind="OP", sequence=1, title="Canción", artists=("Grupo",), link=AUDI
     return {
         "type": kind, "sequence": sequence,
         "song": {"title": {"romaji": title, "native": None},
-                 "performances": [{"alias": None, "artist": {"name": {"main": name}}} for name in artists]},
-        "animethemeentries": [{"nsfw": nsfw, "videos": {"nodes": [{"audio": {"link": link}}]}}],
+                 "staff": [{"role": "Performance", "alias": None, "artist": {"name": {"main": name}}} for name in artists]},
+        "entries": [{"nsfw": nsfw, "videos": {"nodes": [{"audio": {"link": link}}]}}],
     }
 
 
 def reply(*themes):
-    return {"data": {"findAnimeByExternalSite": [{"animethemes": list(themes)}]}}
+    return {"data": {"filterAnimeByExternalSite": [{"themes": list(themes)}]}}
 
 
 class FakeAudio(io.BytesIO):
@@ -41,7 +41,7 @@ class OpeningsTests(unittest.TestCase):
     def test_says_in_which_episodes_each_one_sounds(self):
         def spans(*texts):
             one = theme()
-            one["animethemeentries"] = [{**one["animethemeentries"][0], "episodes": text} for text in texts]
+            one["entries"] = [{**one["entries"][0], "episodes": text} for text in texts]
             return parse_openings(reply(one))[0]["episodes"]
         self.assertEqual(spans("1-47", "1000"), [[1, 47], [1000, 1000]])
         self.assertEqual(spans("935-999, 1001-1004"), [[935, 999], [1001, 1004]])
@@ -54,8 +54,17 @@ class OpeningsTests(unittest.TestCase):
 
     def test_skips_themes_without_usable_audio(self):
         self.assertEqual(parse_openings(reply(theme(link=None), theme(nsfw=True), theme(link="https://otra.test/x.ogg"))), [])
-        self.assertEqual(parse_openings({"data": {"findAnimeByExternalSite": None}}), [])
-        self.assertEqual(parse_openings({"errors": []}), [])
+        self.assertEqual(parse_openings({"data": {"filterAnimeByExternalSite": []}}), [])
+
+    def test_credits_only_who_performs_the_song(self):
+        one = theme()
+        one["song"]["staff"].append({"role": "Composer", "alias": None, "artist": {"name": {"main": "Otro"}}})
+        self.assertEqual(parse_openings(reply(one))[0]["artist"], "Grupo")
+
+    def test_a_service_that_changed_is_not_a_series_without_music(self):
+        for broken in ({"data": None, "errors": [{"message": "Unknown field"}]}, {"errors": []}, {"data": {"filterAnimeByExternalSite": None}}):
+            with self.assertRaises(ValueError):
+                parse_openings(broken)
 
     def test_only_reads_audio_from_the_known_server(self):
         self.assertTrue(is_opening_audio(AUDIO))

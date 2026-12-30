@@ -58,6 +58,7 @@ class FakeAniList:
     def __init__(self):
         self.queries = []
         self.is_down = False
+        self.clean = {}
         self.clock = 1_000_000
 
     def __call__(self, query, variables):
@@ -69,7 +70,8 @@ class FakeAniList:
         if "TRENDING_DESC" in query:
             return {"Page": {"media": [anime(5, "De moda")]}}
         if "$t0" in query:
-            return {f"p{i}": {"media": [anime(1, "Mío")] if name == "Mio!" else []} for i, name in enumerate(variables.values())}
+            found = {"Mio!": anime(1, "Mío"), **self.clean}
+            return {f"p{i}": {"media": [found[name]] if name in found else []} for i, name in enumerate(variables.values())}
         if "startDate_greater" in query:
             data = {"p1": {"media": [anime(2, "Mío 2nd Season"), anime(6, "Sin día", startDate={"year": 2027, "month": 1})]}, "p2": {"media": []}, "next": {"media": []}}
             if "mine:" in query:
@@ -100,6 +102,11 @@ class DiscoverTests(unittest.TestCase):
         data = self.discover.suggestions([])
         self.assertEqual((data["for_you"], len(data["trending"])), ([], 1))
         self.assertFalse(any("recommendations" in query for query in self.net.queries))
+
+    def test_recognises_a_name_that_windows_changed(self):
+        # La carpeta de «Mío: Uno/Dos» se llama «Mío_ Uno_Dos»
+        self.net.clean = {"Mío_ Uno_Dos": anime(1, "Mío: Uno/Dos")}
+        self.assertEqual([item["id"] for item in self.discover.suggestions(["Mío_ Uno_Dos"])["for_you"]], [7, 8])
 
     def test_answers_from_disk_and_survives_without_network(self):
         first = self.discover.suggestions(["Mio!"])

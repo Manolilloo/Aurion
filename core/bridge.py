@@ -48,7 +48,7 @@ from .tray import Tray
 from .youtube_catalog import YouTubeError, list_id_from, video_id_from
 from .window_frame import Companion, WindowMover, apply_zoom, bring_to_front, drag_path_out, flash_taskbar, follow_mouse_resize, save_memory
 
-APP_VERSION = "2.13.11"
+APP_VERSION = "2.13.12"
 SECTIONS = ("anime", "youtube")
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _LEGACY_CONFIG_FILE = os.path.join(_PROJECT_ROOT, "config.json")
@@ -789,7 +789,8 @@ class AurionBridge:
             return []
         try:
             return fetch_openings(anilist_id)
-        except Exception:
+        except Exception as exc:
+            print(f"[Openings] {type(exc).__name__}: {exc}")
             return None
 
     def get_opening_audio(self, url, start):

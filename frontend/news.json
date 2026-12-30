@@ -1,5 +1,22 @@
 [
 {
+  "version": "2.13.12",
+  "date": "2026-12-30",
+  "title": "Vuelven los openings.",
+  "items": [
+    {
+      "kind": "fixed",
+      "title": "Los openings y endings suenan otra vez",
+      "text": "AnimeThemes, de donde sale la música, cambió su servicio y Aurion ya no la encontraba."
+    },
+    {
+      "kind": "fixed",
+      "title": "Descubrir reconoce todas tus series",
+      "text": "Las que llevan dos puntos o una barra en el nombre, como «86: Eighty Six», no contaban para recomendarte otras. Discord también las reconoce."
+    }
+  ]
+},
+{
   "version": "2.13.11",
   "date": "2026-12-27",
   "title": "Tu tarjeta de Discord, simple y al grano.",
