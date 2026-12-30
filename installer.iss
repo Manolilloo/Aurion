@@ -1,5 +1,5 @@
 #define MyAppName "Aurion"
-#define MyAppVersion "2.13.11"
+#define MyAppVersion "2.13.12"
 #define MyAppPublisher "Aurion Project"
 #define MyAppExeName "Aurion.exe"
 

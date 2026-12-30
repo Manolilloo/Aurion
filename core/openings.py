@@ -18,12 +18,12 @@ MAX_REPLY_BYTES = 2 * 1024 * 1024
 
 QUERY = """
 query ($id: [Int!]) {
-  findAnimeByExternalSite(site: ANILIST, id: $id) {
-    animethemes {
+  filterAnimeByExternalSite(site: ANILIST, id: $id) {
+    themes {
       type
       sequence
-      song { title { romaji native } performances { alias artist { name { main } } } }
-      animethemeentries { episodes nsfw videos { nodes { audio { link } } } }
+      song { title { romaji native } staff { role alias artist { name { main } } } }
+      entries { episodes nsfw videos { nodes { audio { link } } } }
     }
   }
 }
@@ -39,7 +39,7 @@ def is_opening_audio(url):
 
 
 def _audio_of(theme):
-    for entry in theme.get("animethemeentries") or []:
+    for entry in theme.get("entries") or []:
         if entry.get("nsfw"):
             continue
         for video in (entry.get("videos") or {}).get("nodes") or []:
@@ -52,17 +52,23 @@ def _audio_of(theme):
 def _episodes_of(theme):
     """[[1, 47], [1000, 1000]] de "1-47" y "1000". Un final null es que aún suena."""
     spans = []
-    for entry in theme.get("animethemeentries") or []:
+    for entry in theme.get("entries") or []:
         for start, dash, end in re.findall(r"(\d+)(-?)(\d*)", str(entry.get("episodes") or "")):
             spans.append([int(start), int(end) if end else None if dash else int(start)])
     return spans
 
 
 def parse_openings(reply):
-    """Openings y después endings: {kind, number, title, artist, audio, episodes}. El autor queda vacío si no consta."""
+    """Openings y después endings: {kind, number, title, artist, audio, episodes}. El autor queda vacío si no consta.
+
+    Una respuesta sin lista es un fallo del servicio, no una serie sin música: se avisa para poder reintentarlo.
+    """
+    found = (reply.get("data") or {}).get("filterAnimeByExternalSite")
+    if not isinstance(found, list):
+        raise ValueError(f"AnimeThemes no contesta lo esperado: {str(reply.get('errors'))[:200]}")
     openings = {}
-    for anime in (reply.get("data") or {}).get("findAnimeByExternalSite") or []:
-        for theme in anime.get("animethemes") or []:
+    for anime in found:
+        for theme in anime.get("themes") or []:
             song = theme.get("song") or {}
             names = song.get("title") or {}
             title = names.get("romaji") or names.get("native")
@@ -72,7 +78,9 @@ def parse_openings(reply):
             if key[0] is None or not title or not audio or key in openings:
                 continue
             artists = []
-            for performance in song.get("performances") or []:
+            for performance in song.get("staff") or []:
+                if performance.get("role") != "Performance":
+                    continue
                 name = performance.get("alias") or ((performance.get("artist") or {}).get("name") or {}).get("main")
                 if name and name not in artists:
                     artists.append(name)

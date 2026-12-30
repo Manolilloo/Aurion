@@ -135,13 +135,16 @@ def name_key(series, season):
 # ---------------------------------------------------------------- averiguar el anime
 def guess(groups, series, season, episode, is_own):
     """(entrega de AniList, si es seguro) para el nombre de una serie. (None, False) si no hay ninguna."""
-    def names(entry):
-        return {name_key(name, 0) for name in (entry["title"], entry["alt_title"], *entry["synonyms"]) if name}
+    def plain(name):
+        return name_key(name.replace("_", " "), 0)  # en una carpeta, «86: Eighty Six» es «86_ Eighty Six»
 
-    key = name_key(series, 0)
+    def names(entry):
+        return {plain(name) for name in (entry["title"], entry["alt_title"], *entry["synonyms"]) if name}
+
+    key = plain(series)
     exact = [
         entry for main_only in (True, False) for group in groups for entry in group["entries"]
-        if key in ({name_key(entry["title"], 0)} if main_only else names(entry))
+        if key in ({plain(entry["title"])} if main_only else names(entry))
     ]
     if exact:
         entry = exact[0]

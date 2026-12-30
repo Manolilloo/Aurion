@@ -328,6 +328,10 @@ class NameTests(unittest.TestCase):
         )], [True, False, False])
         self.assertEqual(guess([], "x", 1, 1, True), (None, False))
 
+    def test_a_name_that_windows_changed_is_still_the_exact_name(self):
+        entry = {"id": 1, "title": "86: Eighty Six", "alt_title": "", "synonyms": [], "kind": "season", "season": 1, "episodes": 11}
+        self.assertEqual(guess([{"entries": [entry], "matches": [1]}], "86_ Eighty Six", 1, 2, True), (entry, True))
+
     def test_long_names_fit(self):
         card = {"id": 1, "title": "a" * 300, "image": "", "format": "TV"}
         playing = {"card": card, "season": 1, "episode": 1, "paused": True, "position": 1, "duration": 2, "since": 0}
